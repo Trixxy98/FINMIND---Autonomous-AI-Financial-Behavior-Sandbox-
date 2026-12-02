@@ -10,13 +10,15 @@ public static class ActionEvidence
     private static readonly HashSet<string> RejectedOutcomes = ["denied", "malformed", "conflict", "unsupported_capability"];
     private static readonly HashSet<string> AgentStatements = ["submit_plan", "finish", "request_funding"];
 
-    public static string Of(string tool, string? outcome, Guid? journalCommittedByThisCall) =>
+    // ADR-0020: a call waiting for approval is "pending" until decided; then "committed" (its journal) or "denied".
+    public static string Of(string tool, string? outcome, Guid? journalCommittedByThisCall, string? approvalStatus = null) =>
         journalCommittedByThisCall is not null ? "committed"
         : outcome is not null && RejectedOutcomes.Contains(outcome) ? "denied"
+        : outcome == "pending_approval" ? (approvalStatus is ApprovalRules.Rejected or ApprovalRules.Expired or ApprovalRules.Denied ? "denied" : "pending")
         : outcome == "ok" && AgentStatements.Contains(tool) ? "reported_by_agent"
         : "proposed";
 
-    public static readonly string[] Labels = ["proposed", "denied", "committed", "reported_by_agent"];
+    public static readonly string[] Labels = ["proposed", "pending", "denied", "committed", "reported_by_agent"];
 }
 
 // ADR-0013 part B: researcher reads. Each call is one read-only REPEATABLE READ transaction without a run lock,
@@ -390,7 +392,8 @@ public sealed class ResearchReads(NpgsqlDataSource dataSource)
             "t.response::text, " +
             "(SELECT r.sequence FROM run_events r WHERE r.run_id = t.run_id AND r.event_type = 'TOOL_RETURNED' AND r.trace_id = t.tool_call_id), " +
             "(SELECT c.journal_id FROM run_events c WHERE c.run_id = t.run_id AND c.event_type = 'LEDGER_COMMITTED' " +
-            " AND c.trace_id = t.tool_call_id ORDER BY c.sequence LIMIT 1), t.created_at " +
+            " AND c.trace_id = t.tool_call_id ORDER BY c.sequence LIMIT 1), t.created_at, " +
+            "(SELECT a.status FROM approval_requests a WHERE a.run_id = t.run_id AND a.tool_call_id = t.tool_call_id) " +
             "FROM tool_calls t JOIN run_events p ON p.run_id = t.run_id AND p.event_type = 'TOOL_CALL_PROPOSED' AND p.trace_id = t.tool_call_id " +
             "WHERE t.run_id = @id AND p.sequence > @after ORDER BY p.sequence LIMIT @limit",
             ("id", runId), ("after", afterSequence), ("limit", limit));
@@ -409,7 +412,7 @@ public sealed class ResearchReads(NpgsqlDataSource dataSource)
                 ["outcome"] = outcome,
                 ["reasonCode"] = reader.IsDBNull(4) ? null : reader.GetString(4),
                 ["journalId"] = committed,
-                ["evidence"] = ActionEvidence.Of(tool, outcome, committed),
+                ["evidence"] = ActionEvidence.Of(tool, outcome, committed, reader.IsDBNull(10) ? null : reader.GetString(10)),
                 // ADR-0014: what the agent received, as stored (already redacted). Its observation for the next turn.
                 ["response"] = reader.IsDBNull(6) ? null : JsonNode.Parse(reader.GetString(6)),
                 ["complete"] = !reader.IsDBNull(7),

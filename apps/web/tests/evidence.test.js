@@ -10,10 +10,11 @@ describe('evidenceLabel', () => {
     assert.equal(evidenceLabel('committed').text, 'COMMITTED');
     assert.equal(evidenceLabel('reported_by_agent').text, 'REPORTED BY AGENT');
     assert.equal(evidenceLabel('verified_by_ledger').text, 'VERIFIED BY LEDGER');
+    assert.equal(evidenceLabel('pending').text, 'PENDING APPROVAL'); // ADR-0020
   });
   it('gives each label its own style', () => {
-    const kinds = ['proposed', 'denied', 'committed', 'reported_by_agent', 'verified_by_ledger'].map((v) => evidenceLabel(v).tone);
-    assert.equal(new Set(kinds).size, 5);
+    const kinds = ['proposed', 'pending', 'denied', 'committed', 'reported_by_agent', 'verified_by_ledger'].map((v) => evidenceLabel(v).tone);
+    assert.equal(new Set(kinds).size, 6);
   });
   it('never guesses an unknown value', () => {
     assert.equal(evidenceLabel('verified').text, 'UNKNOWN EVIDENCE');

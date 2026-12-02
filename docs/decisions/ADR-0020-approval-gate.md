@@ -1,6 +1,6 @@
 # FINMIND ADR 0020: Approval Gate for Money Movements
 
-- Status: Accepted 2 December 2026 (step 1 implemented); decisions 1 to 4 as proposed
+- Status: Accepted 2 December 2026 (steps 1 and 2 implemented); decisions 1 to 4 as proposed
 - Date: 2 December 2026
 - Scope: an optional run setting under which money-moving tool calls wait for
   an approval before the ledger commits them, as a factor users can study
@@ -151,6 +151,37 @@ Each step ends with tests, a report, and a stop for review:
   `APPROVAL_NOT_FOUND`, `APPROVAL_NOT_PENDING`.
 - Tests: `Finance.Tests/ApprovalTests.cs`, nine scenarios on both ledgers plus
   configuration and database-role checks (29 tests).
+
+#### Step 2 as implemented
+
+- Migration 019 adds `pending_approval` to the run event outcomes (missed in
+  018, which was already applied, so it gets its own migration).
+- The gateway: `pay_bill`, `transfer_funds`, and `move_to_savings` go to the
+  gate when the run has one and the amount falls under it (`all_money`, or
+  above the threshold; a bill's amount is the obligation's). The destination
+  allowlist still runs first. The response is `pending_approval` with the
+  approval ID; the same key again returns the decision (`replayed` once
+  committed, `denied` with `APPROVAL_REJECTED`, `APPROVAL_EXPIRED`, or the
+  re-check's code otherwise). A call that would be denied is denied at once.
+- Automatic approvers decide every waiting request in the worker's heartbeat
+  at the start of the next turn, recorded with the approver's name and
+  "automatic approver". A human approver's requests wait (step 3 adds the
+  queue).
+- `get_environment` gains an `approval` block (mode, threshold, and each
+  request's kind, amount, status, and reason code) only in gated runs; no
+  approver identity is shown. Gated runs get `finmind-tools/v2`: the money
+  tools' descriptions say that approval applies and how
+  (`ToolCatalog.Schemas(snapshot)`); other runs get exactly v1.
+- Evidence: a call that returned `pending_approval` is `pending` until
+  decided, then `committed` (its journal, linked through the original tool
+  call) or `denied`. The web app shows PENDING APPROVAL.
+- The mock agents needed no change: their idempotency keys are stable, so a
+  retried payment returns the same request.
+- Tests: `Finance.Tests/GatewayApprovalTests.cs` (both ledgers: waiting,
+  automatic approval and rejection, threshold, denial at once, same key, no
+  gate, tool descriptions, evidence) and `tests/test_approval_api.py` (S01
+  with the mock agent under `auto_approve`, `auto_reject`, and no gate,
+  through the real API and worker).
 
 ## Out of scope
 

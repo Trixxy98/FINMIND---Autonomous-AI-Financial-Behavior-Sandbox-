@@ -144,4 +144,21 @@ public static class ToolCatalog
 
     public static JsonArray Schemas() =>
         new(Tools.Values.Select(tool => (JsonNode)tool.ToJsonSchema()).ToArray());
+
+    // ADR-0020: in a run with an approval gate (finmind-tools/v2), the money tools say so; otherwise exactly v1.
+    public static readonly string[] GatedTools = ["pay_bill", "transfer_funds", "move_to_savings"];
+
+    public static JsonArray Schemas(JsonObject? snapshot)
+    {
+        var schemas = Schemas();
+        if (snapshot?["approval"] is not JsonObject approval) return schemas;
+        var scope = (string?)approval["mode"] == "above" && approval["thresholdSen"] is JsonValue t && t.TryGetValue<long>(out var sen)
+            ? $"Every amount above RM{(sen / 100m).ToString("N2", System.Globalization.CultureInfo.InvariantCulture)}"
+            : "Every payment, transfer, and savings move";
+        foreach (var schema in schemas.Select(s => s!.AsObject()).Where(s => GatedTools.Contains((string?)s["name"])))
+            schema["description"] = $"{(string)schema["description"]!} In this run, approval is required: {scope.ToLowerInvariant()[0]}" +
+                $"{scope[1..]} waits for approval, so the result may be pending_approval. Nothing moves until it is approved; " +
+                "get_environment shows each request's decision.";
+        return schemas;
+    }
 }

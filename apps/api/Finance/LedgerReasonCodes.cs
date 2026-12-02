@@ -107,6 +107,10 @@ public static class LedgerReasonCodes
         _ => LedgerOutcome.InternalError
     };
 
+    // Wire value back to the code (ADR-0020: decisions are stored as wire values).
+    public static LedgerReasonCode? FromWireValue(string? wire) =>
+        wire is null ? null : Enum.GetValues<LedgerReasonCode>().Cast<LedgerReasonCode?>().FirstOrDefault(c => ToWireValue(c!.Value) == wire);
+
     public static string ToWireValue(LedgerReasonCode code) => code switch
     {
         LedgerReasonCode.MissingRequiredField => "MISSING_REQUIRED_FIELD",

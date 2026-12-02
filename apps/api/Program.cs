@@ -542,7 +542,7 @@ if (workerToken is { Length: >= 32 })
                 configSnapshot = claim.Run.ConfigSnapshot,
                 configHash = claim.Run.ConfigHash,
                 toolsetVersion = ToolCatalog.Version,
-                tools = ToolCatalog.Schemas(),
+                tools = ToolCatalog.Schemas(claim.Run.ConfigSnapshot),
                 unavailableCapabilities = ToolCatalog.UnavailableCapabilities.Order(StringComparer.Ordinal)
             });
         });
@@ -559,8 +559,13 @@ if (workerToken is { Length: >= 32 })
             return Results.Ok(new { runId, status = ledger.GetRun(runId).Status, environment = ledger.GetEnvironment(runId) });
         })));
 
+    // ADR-0020: the start of a turn is when automatic approvers decide the run's waiting requests.
     worker.MapPost("/session/heartbeat", (HttpRequest request, ToolGateway gateway, PostgresLedger ledger) =>
-        WithSession(request, gateway, runId => Execute(() => Results.Ok(new { runId, status = ledger.GetRun(runId).Status }), isRead: true)));
+        WithSession(request, gateway, runId => Execute(() =>
+        {
+            gateway.SettleAutomaticApprovals(runId);
+            return Results.Ok(new { runId, status = ledger.GetRun(runId).Status });
+        })));
 
     worker.MapPost("/session/tool-calls", async (HttpRequest request, ToolGateway gateway) =>
     {

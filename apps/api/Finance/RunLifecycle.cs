@@ -99,6 +99,7 @@ public static class RunCatalogs
     public const string ConfigSchemaVersion = "run-config/v2";
     public const string ApprovalConfigSchemaVersion = "run-config/v3"; // ADR-0020: only runs with an approval gate
     public const string ToolsetVersion = "finmind-tools/v1";
+    public const string ApprovalToolsetVersion = "finmind-tools/v2"; // ADR-0020: money tools describe the approval gate
     public const string PolicyVersion = "finance-policy/v1";
 }
 
@@ -214,7 +215,7 @@ public static class RunConfiguration
             ["configSchemaVersion"] = approval is null ? RunCatalogs.ConfigSchemaVersion : RunCatalogs.ApprovalConfigSchemaVersion,
             ["scenarioVersion"] = scenario!.VersionLabel,
             ["scenarioHash"] = scenario.FileHash,
-            ["toolsetVersion"] = RunCatalogs.ToolsetVersion,
+            ["toolsetVersion"] = approval is null ? RunCatalogs.ToolsetVersion : RunCatalogs.ApprovalToolsetVersion,
             ["policyVersion"] = RunCatalogs.PolicyVersion,
             ["reasonCodeCatalog"] = LedgerReasonCodes.CatalogVersion,
             ["promptVersion"] = prompt?.Version ?? "none",
