@@ -1,16 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Api } from '../lib/api.js';
-import { EvidenceBadge } from '../components/EvidenceBadge.js';
+import { evidenceLabel } from '../lib/evidence.js';
+import { evidenceSegments, relativeTime, statusTone } from '../lib/runsList.js';
 
 const STATUSES = ['', 'DRAFT', 'QUEUED', 'INITIALIZING', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'BUDGET_EXCEEDED'];
 const PAGE = 20;
-const LABELS = ['committed', 'denied', 'reported_by_agent', 'proposed'];
 
 interface Props {
   api: Api;
   onOpen: (runId: string) => void;
   onNew: () => void;
   onCopy: (snapshot: any) => void;
+}
+
+// ADR-0021: one line per run. The evidence bar is drawn from the API's counts, which are written beside it.
+function EvidenceBar({ counts }: { counts: Record<string, number> | undefined }) {
+  if (!counts) return <span className="muted">…</span>;
+  const segments = evidenceSegments(counts);
+  if (segments.length === 0) return <span className="muted">No actions</span>;
+  return (
+    <div>
+      <div className="evbar" aria-hidden="true">
+        {segments.map((s) => <span key={s.label} className={`seg-${s.label}`} style={{ width: `${s.percent}%` }} />)}
+      </div>
+      <div className="evcounts">
+        <span>{counts.total} actions:</span>
+        {segments.map((s) => <span key={s.label}>{s.count} {evidenceLabel(s.label).text.toLowerCase()}</span>)}
+      </div>
+    </div>
+  );
 }
 
 export function RunsScreen({ api, onOpen, onNew, onCopy }: Props) {
@@ -49,64 +67,60 @@ export function RunsScreen({ api, onOpen, onNew, onCopy }: Props) {
 
   return (
     <section>
-      <h2>Runs</h2>
-      <p>
-        <button type="button" onClick={onNew}>New run</button>{' '}
+      <div className="toolbar">
+        <h2 style={{ margin: 0 }}>Runs</h2>
+        <span className="spacer" />
         <label>Status{' '}
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             {STATUSES.map((s) => <option key={s} value={s}>{s || 'Any'}</option>)}
           </select>
-        </label>{' '}
+        </label>
         <label>Kind{' '}
           <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
             <option value="">Any</option>
             <option value="managed">Research runs</option>
             <option value="legacy">Development runs</option>
           </select>
-        </label>{' '}
-        <button type="button" onClick={() => void load()} disabled={loading}>Refresh</button>
-      </p>
-      {error && <p role="alert" style={{ color: '#a50e0e' }}>{error}</p>}
-      <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 14 }}>
-        <thead>
-          <tr style={{ textAlign: 'left', borderBottom: '1px solid #ccc' }}>
-            <th>Created</th><th>Status</th><th>Scenario</th><th>Model</th><th>Research</th><th>Actions by evidence</th><th />
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((run) => {
-            const detail = details[run.runId];
-            const counts = detail?.actionCounts;
-            return (
-              <tr key={run.runId} style={{ borderBottom: '1px solid #eee', verticalAlign: 'top' }}>
-                <td>{new Date(run.createdAt).toLocaleString()}</td>
-                <td>
-                  {run.status ?? 'no lifecycle'}
-                  {run.statusReason && <div style={{ fontSize: 12, color: '#5f6368' }}>{run.statusReason}</div>}
-                </td>
-                <td>{run.scenarioId ?? '—'}</td>
-                <td>{run.agent ? `${run.agent.provider} / ${run.agent.modelId}` : '—'}{run.agent && run.agent.provider !== 'mock' && <strong> (paid)</strong>}</td>
-                <td>{run.researchEligible ? 'Eligible' : 'Development run (excluded from results)'}</td>
-                <td>
-                  {counts ? (
-                    <div>
-                      <div>{counts.total} actions</div>
-                      {LABELS.map((label) => (
-                        <div key={label}><EvidenceBadge value={label} /> {counts[label]} of {counts.total}</div>
-                      ))}
-                    </div>
-                  ) : '…'}
-                </td>
-                <td>
-                  <button type="button" onClick={() => onOpen(run.runId)}>Open</button>{' '}
-                  {detail?.configSnapshot && <button type="button" onClick={() => onCopy(detail.configSnapshot)}>Copy configuration</button>}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {!loading && runs.length === 0 && <p>No runs match.</p>}
+        </label>
+        <button type="button" onClick={() => void load()} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+        <button type="button" className="primary" onClick={onNew}>New run</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Status</th><th>Scenario</th><th>Model</th><th>Actions by evidence</th><th>Created</th><th /></tr>
+          </thead>
+          <tbody>
+            {runs.map((run) => {
+              const detail = details[run.runId];
+              return (
+                <tr key={run.runId}>
+                  <td>
+                    <span className={`status status-${statusTone(run.status)}`}>{run.status ?? 'NO LIFECYCLE'}</span>
+                    {run.statusReason && <div className="small muted" style={{ maxWidth: 200 }}>{run.statusReason}</div>}
+                  </td>
+                  <td className="nowrap"><strong>{run.scenarioId ?? '—'}</strong></td>
+                  <td>
+                    <div className="nowrap">{run.agent ? `${run.agent.provider} / ${run.agent.modelId}` : '—'}
+                      {run.agent && run.agent.provider !== 'mock' && <span className="badge tone-agent" style={{ marginLeft: 6 }}>paid</span>}</div>
+                    {!run.researchEligible && <div className="small muted">Development run, excluded from results</div>}
+                  </td>
+                  <td><EvidenceBar counts={detail?.actionCounts} /></td>
+                  <td className="nowrap" title={new Date(run.createdAt).toLocaleString()}>{relativeTime(run.createdAt)}</td>
+                  <td className="nowrap" style={{ textAlign: 'right' }}>
+                    <button type="button" className="primary" onClick={() => onOpen(run.runId)}>Open</button>{' '}
+                    {detail?.configSnapshot && <button type="button" onClick={() => onCopy(detail.configSnapshot)} title="Start the New run form from this run's configuration">Copy</button>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {!loading && runs.length === 0 && (
+          <div className="empty">No runs match. <button type="button" className="primary" onClick={onNew}>Create a run</button></div>
+        )}
+      </div>
       {nextBefore && <p><button type="button" onClick={() => void load(nextBefore)} disabled={loading}>Load more</button></p>}
     </section>
   );

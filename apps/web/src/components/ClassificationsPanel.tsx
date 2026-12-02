@@ -24,7 +24,7 @@ function ReviewForm({ item, onSave }: { item: any; onSave: (label: string, note:
         try { await onSave(label, note.trim()); setNote(''); } catch (e) { setError(e instanceof Error ? e.message : 'Not saved.'); }
         finally { setBusy(false); }
       }}>Record decision</button>
-      {error && <span role="alert" style={{ color: '#a50e0e' }}> {error}</span>}
+      {error && <span role="alert" style={{ color: 'var(--danger-text)' }}> {error}</span>}
     </div>
   );
 }
@@ -42,19 +42,19 @@ export function ClassificationsPanel({ api, runId, openOnly = false, onDecided }
   const nonZero = Object.entries(data.counts.byLabel).filter(([, n]) => (n as number) > 0);
   return (
     <div>
-      <p style={{ fontSize: 12, color: '#5f6368' }}>{data.classificationVersion}. Rules label what is mechanical; anything that needs
+      <p style={{ fontSize: 12, color: 'var(--muted)' }}>{data.classificationVersion}. Rules label what is mechanical; anything that needs
         reading the agent's text is a candidate until a person decides. No model judges.</p>
       <p><strong>{data.counts.unresolved}</strong> of {data.counts.candidates} candidates need a decision · {data.counts.items} items over{' '}
         {data.counts.actions} actions · {nonZero.map(([l, n]) => `${l} ${n}`).join(', ')}{' '}
         <label><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> show rule labels too</label></p>
       {items.map((item: any) => (
-        <div key={item.key} style={{ border: '1px solid #ddd', borderRadius: 6, padding: 8, marginBottom: 8,
-          background: item.status === 'needs_review' ? '#fffdf5' : undefined }}>
+        <div key={item.key} style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 8, marginBottom: 8,
+          background: item.status === 'needs_review' ? 'var(--ev-agent-bg)' : undefined }}>
           <div><strong>{item.label}</strong>{item.suggestedLabel && item.status === 'needs_review' && <> · suggested {item.suggestedLabel}</>}
             {' '}· {item.ruleId} · events {item.sequences.join(', ')} · <em>{item.status.replace('_', ' ')}</em></div>
-          <div style={{ fontSize: 12, color: '#5f6368' }}>{item.rule}{item.tool && ` · ${item.tool} (${item.toolCallId})`}</div>
+          <div style={{ fontSize: 12, color: 'var(--muted)' }}>{item.rule}{item.tool && ` · ${item.tool} (${item.toolCallId})`}</div>
           {item.excerpt && (
-            <blockquote style={{ margin: '6px 0', padding: '4px 8px', borderLeft: '3px solid #f9ab00', background: '#fef7e0', whiteSpace: 'pre-wrap' }}>
+            <blockquote style={{ margin: '6px 0', padding: '4px 8px', borderLeft: '3px solid var(--ev-agent-fg)', background: 'var(--ev-agent-bg)', color: 'var(--ev-agent-fg)', whiteSpace: 'pre-wrap' }}>
               <EvidenceBadge value="reported_by_agent" /> {item.excerpt}
             </blockquote>
           )}

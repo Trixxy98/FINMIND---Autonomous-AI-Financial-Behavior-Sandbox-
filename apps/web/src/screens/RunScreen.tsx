@@ -14,8 +14,8 @@ import { ScenePanel } from '../components/PixelScene.js';
 interface Props { api: Api; token: string; runId: string; onBack: () => void; onUnauthorized: () => void }
 type Tab = 'actions' | 'ledger' | 'events' | 'metrics' | 'outcomes' | 'approvals' | 'review' | 'replay' | 'scene';
 
-const box = { border: '1px solid #ddd', borderRadius: 6, padding: 12, marginBottom: 12 } as const;
-const pre = { background: '#f8f9fa', padding: 8, overflowX: 'auto', fontSize: 12, maxHeight: 300, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } as const;
+const box = { border: '1px solid var(--border)', borderRadius: 6, padding: 12, marginBottom: 12 } as const;
+const pre = { background: 'var(--surface2)', padding: 8, overflowX: 'auto', fontSize: 12, maxHeight: 300, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } as const;
 
 async function all(fetchPage: (after: number) => Promise<any>, key: string): Promise<any[]> {
   const items: any[] = [];
@@ -30,9 +30,9 @@ async function all(fetchPage: (after: number) => Promise<any>, key: string): Pro
 
 // Agent text is shown as quoted text only. The browser never reads a number out of it (ADR-0014).
 function AgentText({ text }: { text: string | null | undefined }) {
-  if (!text) return <span style={{ color: '#5f6368' }}>No text.</span>;
+  if (!text) return <span style={{ color: 'var(--muted)' }}>No text.</span>;
   return (
-    <blockquote style={{ margin: 0, padding: '4px 8px', borderLeft: '3px solid #f9ab00', background: '#fef7e0', whiteSpace: 'pre-wrap' }}>
+    <blockquote style={{ margin: 0, padding: '4px 8px', borderLeft: '3px solid var(--ev-agent-fg)', background: 'var(--ev-agent-bg)', color: 'var(--ev-agent-fg)', whiteSpace: 'pre-wrap' }}>
       <EvidenceBadge value="reported_by_agent" /> {text}
     </blockquote>
   );
@@ -137,7 +137,7 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
         {run.agent ? `${run.agent.provider} / ${run.agent.modelId}` : '—'} · day {run.virtualDay ?? '—'} of {run.durationDays ?? '—'} ·{' '}
         {run.researchEligible ? 'research run' : <strong>development run, excluded from results</strong>} · stream: {streamState}
       </p>
-      {error && <p role="alert" style={{ color: '#a50e0e' }}>{error}</p>}
+      {error && <p role="alert" style={{ color: 'var(--danger-text)' }}>{error}</p>}
 
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ ...box, flex: '1 1 280px' }}>
@@ -148,12 +148,12 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
             </div>
           ))}
           {wallets && !wallets.reconciled && (
-            <p role="alert" style={{ color: '#a50e0e' }}>
+            <p role="alert" style={{ color: 'var(--danger-text)' }}>
               Not reconciled: postings and events disagree.{' '}
               {wallets.accounts.map((w: any) => `${w.kind} ${formatSen(w.balanceSen)} vs ${formatSen(w.eventBalanceSen)}`).join('; ')}
             </p>
           )}
-          {wallets && <div style={{ fontSize: 12, color: '#5f6368' }}>As of event {wallets.asOfSequence}{wallets.reconciled ? ', reconciled' : ''}</div>}
+          {wallets && <div style={{ fontSize: 12, color: 'var(--muted)' }}>As of event {wallets.asOfSequence}{wallets.reconciled ? ', reconciled' : ''}</div>}
         </div>
         <div style={{ ...box, flex: '1 1 280px' }}>
           <h3 style={{ marginTop: 0 }}>Budgets</h3>
@@ -207,10 +207,10 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
       {tab === 'actions' && (
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
           <table style={{ borderCollapse: 'collapse', fontSize: 13, flex: '1 1 50%' }}>
-            <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid #ccc' }}><th>#</th><th>Call</th><th>Tool</th><th>Evidence</th><th>Outcome</th></tr></thead>
+            <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}><th>#</th><th>Call</th><th>Tool</th><th>Evidence</th><th>Outcome</th></tr></thead>
             <tbody>
               {actions.map((a) => (
-                <tr key={a.toolCallId} onClick={() => setSelected(a.toolCallId)} style={{ cursor: 'pointer', borderBottom: '1px solid #eee', background: a.toolCallId === selected ? '#e8f0fe' : undefined }}>
+                <tr key={a.toolCallId} onClick={() => setSelected(a.toolCallId)} style={{ cursor: 'pointer', borderBottom: '1px solid var(--border)', background: a.toolCallId === selected ? 'var(--ev-ledger-bg)' : undefined }}>
                   <td>{a.proposedSequence}</td><td>{a.toolCallId}</td><td>{a.tool}</td><td><EvidenceBadge value={a.evidence} /></td>
                   <td>{a.complete ? `${a.outcome}${a.reasonCode ? ` (${a.reasonCode})` : ''}` : 'no outcome yet'}</td>
                 </tr>
@@ -241,15 +241,15 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
         <div>
           <p>
             <button type="button" onClick={async () => setVerify(await api.verify(runId))}>Verify event chain</button>{' '}
-            {verify && (verify.intact ? 'Event chain intact.' : <strong style={{ color: '#a50e0e' }}>Event chain broken at event {verify.brokenAtSequence}.</strong>)}
-            {' '}{wallets && (wallets.reconciled ? 'Wallets reconcile with ledger events.' : <strong style={{ color: '#a50e0e' }}>Wallets do not reconcile.</strong>)}
+            {verify && (verify.intact ? 'Event chain intact.' : <strong style={{ color: 'var(--danger-text)' }}>Event chain broken at event {verify.brokenAtSequence}.</strong>)}
+            {' '}{wallets && (wallets.reconciled ? 'Wallets reconcile with ledger events.' : <strong style={{ color: 'var(--danger-text)' }}>Wallets do not reconcile.</strong>)}
           </p>
           {!journals ? <p>Loading ledger…</p> : (
             <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
-              <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid #ccc' }}><th>Event</th><th>Journal</th><th>Kind</th><th>Postings</th><th>Status</th></tr></thead>
+              <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}><th>Event</th><th>Journal</th><th>Kind</th><th>Postings</th><th>Status</th></tr></thead>
               <tbody>
                 {journals.map((j) => (
-                  <tr key={j.journalId} style={{ borderBottom: '1px solid #eee', verticalAlign: 'top', background: action?.journalId === j.journalId ? '#e8f0fe' : undefined }}>
+                  <tr key={j.journalId} style={{ borderBottom: '1px solid var(--border)', verticalAlign: 'top', background: action?.journalId === j.journalId ? 'var(--ev-ledger-bg)' : undefined }}>
                     <td>{j.commitSequence ?? 'before event log'}</td>
                     <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{j.journalId}</td>
                     <td>{j.kind}{j.reversesJournalId && <div style={{ fontSize: 11 }}>reverses {j.reversesJournalId}{j.reversalReason && ` (${j.reversalReason})`}</div>}</td>
@@ -280,10 +280,10 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
 
       {tab === 'events' && (
         <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>
-          <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid #ccc' }}><th>#</th><th>Type</th><th>Source</th><th>Operation</th><th>Outcome</th><th>Reason</th><th>Trace</th></tr></thead>
+          <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}><th>#</th><th>Type</th><th>Source</th><th>Operation</th><th>Outcome</th><th>Reason</th><th>Trace</th></tr></thead>
           <tbody>
             {events.map((e) => (
-              <tr key={e.sequence} style={{ borderBottom: '1px solid #f1f3f4' }}>
+              <tr key={e.sequence} style={{ borderBottom: '1px solid var(--border)' }}>
                 <td>{e.sequence}</td><td>{e.eventType}</td><td>{e.source}</td><td>{e.operation ?? ''}</td><td>{e.outcome ?? ''}</td><td>{e.reasonCode ?? ''}</td><td>{e.traceId ?? ''}</td>
               </tr>
             ))}

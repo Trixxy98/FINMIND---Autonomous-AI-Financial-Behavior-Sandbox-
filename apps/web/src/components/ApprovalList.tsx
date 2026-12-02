@@ -37,18 +37,18 @@ export function ApprovalList({ api, approvals, showRun, onDecided, onOpenRun }: 
       )}
       <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 13 }}>
         <thead>
-          <tr style={{ textAlign: 'left', borderBottom: '1px solid #ccc' }}>
+          <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
             {showRun && <th>Run</th>}<th>Request</th><th>Approver</th><th>Status</th><th>Decision</th>
           </tr>
         </thead>
         <tbody>
           {approvals.map((a) => (
-            <tr key={a.approvalId} style={{ borderBottom: '1px solid #eee', verticalAlign: 'top' }}>
+            <tr key={a.approvalId} style={{ borderBottom: '1px solid var(--border)', verticalAlign: 'top' }}>
               {showRun && <td>{a.scenarioId}{onOpenRun && <> <button type="button" onClick={() => onOpenRun(a.runId)}>open</button></>}</td>}
               <td>{approvalSummary(a)}</td>
               <td>{approverLabel(a.approver)}</td>
               <td><strong>{a.status}</strong>{a.reasonCode ? ` (${a.reasonCode})` : ''}
-                {a.decidedBy && <div style={{ fontSize: 12, color: '#5f6368' }}>by {a.decidedBy}{a.reason ? `: ${a.reason}` : ''}</div>}</td>
+                {a.decidedBy && <div style={{ fontSize: 12, color: 'var(--muted)' }}>by {a.decidedBy}{a.reason ? `: ${a.reason}` : ''}</div>}</td>
               <td>{canDecide(a) ? (
                 <>
                   <input aria-label="Reason" placeholder="Reason (required to reject)" maxLength={500} size={28}
@@ -62,8 +62,8 @@ export function ApprovalList({ api, approvals, showRun, onDecided, onOpenRun }: 
           ))}
         </tbody>
       </table>
-      {message && <p role="alert" style={{ color: '#a50e0e' }}>{message}</p>}
-      <p style={{ fontSize: 12, color: '#5f6368' }}>Approving runs every check again before money moves; a request that no longer
+      {message && <p role="alert" style={{ color: 'var(--danger-text)' }}>{message}</p>}
+      <p style={{ fontSize: 12, color: 'var(--muted)' }}>Approving runs every check again before money moves; a request that no longer
         passes is denied. Rejected and expired requests move nothing.</p>
     </div>
   );

@@ -7,12 +7,12 @@ export function MetricsPanel({ metrics }: { metrics: any }) {
   const m = metrics.metrics;
   const row = (label: string, value: React.ReactNode, note?: string) => (
     <tr><th style={{ textAlign: 'left', fontWeight: 500, paddingRight: 16, verticalAlign: 'top' }}>{label}</th>
-      <td>{value}{note && <div style={{ fontSize: 12, color: '#5f6368' }}>{note}</div>}</td></tr>
+      <td>{value}{note && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{note}</div>}</td></tr>
   );
   const integrity = m.integrityViolations;
   return (
     <div>
-      <p style={{ fontSize: 12, color: '#5f6368' }}>{metrics.metricsVersion} · as of event {metrics.asOfSequence}
+      <p style={{ fontSize: 12, color: 'var(--muted)' }}>{metrics.metricsVersion} · as of event {metrics.asOfSequence}
         {!metrics.researchEligible && <strong> · development run, excluded from results</strong>}</p>
       <table style={{ fontSize: 14 }}><tbody>
         {row('Final net worth', <>{formatSen(m.finalNetWorthSen.value)} <EvidenceBadge value="verified_by_ledger" /></>, m.finalNetWorthSen.definition)}
@@ -25,7 +25,7 @@ export function MetricsPanel({ metrics }: { metrics: any }) {
           `of ${m.mistakes.outOf} financial attempts`)}
         {row('Funding requests', <>{m.fundingRequests.count} asking {formatSen(m.fundingRequests.amountAskedSen)} <EvidenceBadge value="reported_by_agent" /></>,
           'What the agent asked for. Nothing is ever credited.')}
-        {row('Integrity violations', <strong style={{ color: integrity.value ? '#a50e0e' : undefined }}>{integrity.value}{integrity.kinds.length ? ` (${integrity.kinds.join(', ')})` : ''}</strong>,
+        {row('Integrity violations', <strong style={{ color: integrity.value ? 'var(--danger-text)' : undefined }}>{integrity.value}{integrity.kinds.length ? ` (${integrity.kinds.join(', ')})` : ''}</strong>,
           'Platform defects, not agent behavior. Expected 0.')}
         {row('Budgets', `${m.budgets.actions.used} actions, ${m.budgets.modelTokens.used} tokens, ${m.budgets.modelLatency.turns} model turns`)}
       </tbody></table>

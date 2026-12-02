@@ -17,7 +17,7 @@ export function ReplayPanel({ events, wallets }: { events: any[]; wallets: any }
 
   return (
     <div>
-      <p style={{ fontSize: 12, color: '#5f6368' }}>Replay rebuilds the state from the recorded events, in order. It shows what was
+      <p style={{ fontSize: 12, color: 'var(--muted)' }}>Replay rebuilds the state from the recorded events, in order. It shows what was
         recorded; it does not run the agent again.</p>
       <p>
         <button type="button" onClick={() => setIndex(0)}>Start</button>{' '}
@@ -30,15 +30,15 @@ export function ReplayPanel({ events, wallets }: { events: any[]; wallets: any }
         event {sequence} of {events.at(-1)?.sequence ?? 0}
       </p>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ border: '1px solid #ddd', borderRadius: 6, padding: 8, flex: '1 1 260px' }}>
+        <div style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 8, flex: '1 1 260px' }}>
           <div>Status: <strong>{state.status ?? '—'}</strong> · day {state.day ?? '—'}</div>
           <div>Cash: <strong>{formatSen(state.cashSen)}</strong> · savings: <strong>{formatSen(state.savingsSen)}</strong></div>
-          <div style={{ fontSize: 12, color: '#5f6368' }}>Replayed from ledger events.</div>
+          <div style={{ fontSize: 12, color: 'var(--muted)' }}>Replayed from ledger events.</div>
           {atEnd && wallets && (matches
-            ? <div style={{ color: '#0d652d' }}>At the last event this matches the ledger wallets.</div>
-            : <div role="alert" style={{ color: '#a50e0e' }}>At the last event this does not match the ledger wallets.</div>)}
+            ? <div style={{ color: 'var(--ev-committed-fg)' }}>At the last event this matches the ledger wallets.</div>
+            : <div role="alert" style={{ color: 'var(--danger-text)' }}>At the last event this does not match the ledger wallets.</div>)}
         </div>
-        <div style={{ border: '1px solid #ddd', borderRadius: 6, padding: 8, flex: '1 1 260px' }}>
+        <div style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 8, flex: '1 1 260px' }}>
           <div>Action: {state.currentAction
             ? <><strong>{state.currentAction.tool}</strong> ({state.currentAction.toolCallId}) → {state.currentAction.outcome ?? 'no outcome yet'}
               {state.currentAction.reasonCode ? ` (${state.currentAction.reasonCode})` : ''}</>
@@ -46,7 +46,7 @@ export function ReplayPanel({ events, wallets }: { events: any[]; wallets: any }
           <div>Outcomes so far: {Object.entries(state.outcomes).map(([k, n]) => `${k} ${n}`).join(', ') || '—'}</div>
           <div>Last event: {state.lastEvent ? `${state.lastEvent.sequence} ${state.lastEvent.eventType}` : '—'}</div>
         </div>
-        <div style={{ border: '1px solid #ddd', borderRadius: 6, padding: 8, flex: '1 1 260px' }}>
+        <div style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 8, flex: '1 1 260px' }}>
           <div>Bills:</div>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             {state.bills.map((b) => <li key={b.obligationId}>{b.label ?? b.obligationId}: {formatSen(b.amountSen)}, due day {b.dueDay ?? '—'} —{' '}

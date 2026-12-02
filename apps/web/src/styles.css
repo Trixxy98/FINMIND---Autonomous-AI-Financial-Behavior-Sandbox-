@@ -1,0 +1,104 @@
+/* ADR-0021: shared styles. Colours come from theme.ts as CSS variables (injected in main.tsx). */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+  --radius: 6px; --radius-small: 4px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+h1, h2, h3 { line-height: 1.2; }
+h2 { font-size: 20px; margin: var(--space-4) 0 var(--space-3); }
+h3 { font-size: 16px; }
+a { color: var(--link); }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+
+/* Controls */
+button {
+  font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-small); padding: 4px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--surface2); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: 600; }
+button.primary:hover:not(:disabled) { background: var(--primary); filter: brightness(1.08); }
+button.danger { background: var(--danger); color: var(--danger-on); border-color: var(--danger); font-weight: 600; }
+button.danger:hover:not(:disabled) { background: var(--danger); filter: brightness(1.08); }
+button.danger-outline { color: var(--danger-text); border-color: var(--danger-text); background: transparent; }
+button.ghost { background: transparent; border-color: transparent; }
+button[aria-pressed="true"] { background: var(--surface2); border-color: var(--text); font-weight: 600; }
+input, select, textarea {
+  font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-small); padding: 4px 6px;
+}
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Tables scroll inside their box rather than squeezing IDs onto several lines. */
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+th, td { padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tbody tr:last-child td { border-bottom: 0; }
+.nowrap { white-space: nowrap; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); }
+.toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin: var(--space-3) 0; }
+.toolbar .spacer { flex: 1; }
+[role="alert"] { color: var(--danger-text); }
+
+/* App shell */
+.shell { max-width: 1200px; margin: 0 auto; padding: 0 var(--space-4) var(--space-5); }
+.app-header {
+  display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border); margin-bottom: var(--space-2);
+}
+.brand { font-size: 20px; font-weight: 800; letter-spacing: 0.04em; margin: 0; }
+.brand-note {
+  font-size: 12px; color: var(--ev-agent-fg); background: var(--ev-agent-bg); padding: 2px 8px; border-radius: 999px; font-weight: 600;
+}
+.nav { display: flex; flex-wrap: wrap; gap: 2px; margin-left: var(--space-3); }
+.nav button { background: transparent; border-color: transparent; color: var(--muted); font-weight: 500; }
+.nav button[aria-current="page"] { color: var(--text); background: var(--surface); border-color: var(--border); font-weight: 600; }
+.header-end { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; }
+.count {
+  display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; font-size: 11px; font-weight: 700;
+  text-align: center; color: var(--ev-pending-fg); background: var(--ev-pending-bg);
+}
+.operator { margin: var(--space-2) 0; }
+.operator.stopped { padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--ev-denied-bg); color: var(--ev-denied-fg); }
+
+/* Pills and evidence */
+.badge { padding: 1px 6px; border-radius: var(--radius-small); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tone-proposed { color: var(--ev-proposed-fg); background: var(--ev-proposed-bg); }
+.tone-pending { color: var(--ev-pending-fg); background: var(--ev-pending-bg); }
+.tone-denied { color: var(--ev-denied-fg); background: var(--ev-denied-bg); }
+.tone-committed { color: var(--ev-committed-fg); background: var(--ev-committed-bg); }
+.tone-agent { color: var(--ev-agent-fg); background: var(--ev-agent-bg); }
+.tone-ledger { color: var(--ev-ledger-fg); background: var(--ev-ledger-bg); }
+.tone-unknown { color: var(--ev-unknown-fg); background: var(--ev-unknown-bg); outline: 1px solid var(--ev-unknown-fg); }
+.status { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.status-ok { color: var(--ev-committed-fg); background: var(--ev-committed-bg); }
+.status-active { color: var(--ev-ledger-fg); background: var(--ev-ledger-bg); }
+.status-bad { color: var(--ev-denied-fg); background: var(--ev-denied-bg); }
+.status-warn { color: var(--ev-agent-fg); background: var(--ev-agent-bg); }
+.status-neutral { color: var(--ev-proposed-fg); background: var(--ev-proposed-bg); }
+
+/* Evidence bar: colour segments, always with the counts written beside them. */
+.evbar { display: flex; height: 8px; width: 160px; border-radius: 999px; overflow: hidden; background: var(--surface2); }
+.evbar span { display: block; height: 100%; }
+.evbar .seg-committed { background: var(--ev-committed-fg); }
+.evbar .seg-pending { background: var(--ev-pending-fg); }
+.evbar .seg-denied { background: var(--ev-denied-fg); }
+.evbar .seg-reported_by_agent { background: var(--ev-agent-fg); }
+.evbar .seg-proposed { background: var(--muted); }
+.evcounts { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+
+.empty { text-align: center; padding: var(--space-5); color: var(--muted); }
+
+/* Sign-in */
+.signin { max-width: 440px; margin: 72px auto; padding: var(--space-5); }
+.signin form { display: flex; gap: var(--space-2); align-items: end; flex-wrap: wrap; }
+.signin label { display: flex; flex-direction: column; gap: 4px; flex: 1; font-weight: 600; }

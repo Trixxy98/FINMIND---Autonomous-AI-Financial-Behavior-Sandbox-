@@ -18,9 +18,9 @@ export function ApprovalsScreen({ api, onOpenRun }: { api: Api; onOpenRun: (runI
   return (
     <section>
       <h2>Approvals</h2>
-      <p style={{ fontSize: 12, color: '#5f6368' }}>Payments waiting for a researcher in runs whose approver is "human". Runs with an
+      <p style={{ fontSize: 12, color: 'var(--muted)' }}>Payments waiting for a researcher in runs whose approver is "human". Runs with an
         automatic approver decide at the agent's next turn and never appear here. A decision is recorded with your name.</p>
-      {error && <p role="alert" style={{ color: '#a50e0e' }}>{error}</p>}
+      {error && <p role="alert" style={{ color: 'var(--danger-text)' }}>{error}</p>}
       {approvals ? <ApprovalList api={api} approvals={approvals} showRun onDecided={() => void load()} onOpenRun={onOpenRun} /> : <p>Loading…</p>}
     </section>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createApi } from './lib/api.js';
 import { formFromSnapshot, type RunForm, type Scenario } from './lib/runForm.js';
 import { RunsScreen } from './screens/RunsScreen.js';
@@ -13,6 +13,15 @@ import { OperatorSwitch } from './components/OperatorSwitch.js';
 type View = { name: 'runs' } | { name: 'new'; copied?: { form: RunForm; warnings: string[] } } | { name: 'run'; runId: string }
   | { name: 'batches' } | { name: 'newBatch' } | { name: 'compare'; batchIds: string[] } | { name: 'review' } | { name: 'approvals' };
 
+// ADR-0021: the current screen is marked; a run page belongs to Runs, a comparison to Batches.
+const NAV: { name: View['name']; label: string; matches: View['name'][] }[] = [
+  { name: 'runs', label: 'Runs', matches: ['runs', 'run'] },
+  { name: 'new', label: 'New run', matches: ['new'] },
+  { name: 'batches', label: 'Batches', matches: ['batches', 'newBatch', 'compare'] },
+  { name: 'review', label: 'Review', matches: ['review'] },
+  { name: 'approvals', label: 'Approvals', matches: ['approvals'] },
+];
+
 export function App() {
   // The token lives in component state only; reloading the page asks for it again (ADR-0014).
   const [token, setToken] = useState<string | null>(null);
@@ -21,6 +30,15 @@ export function App() {
   const [view, setView] = useState<View>({ name: 'runs' });
   const unauthorized = useCallback(() => { setToken(null); setStatus('The token was not accepted. Enter it again.'); }, []);
   const api = useMemo(() => createApi({ token: () => token, onUnauthorized: unauthorized }), [token, unauthorized]);
+  // ADR-0021: how many requests wait for a researcher, shown on the Approvals item.
+  const [waiting, setWaiting] = useState<number | null>(null);
+  useEffect(() => {
+    if (!token) return;
+    const load = () => api.pendingApprovals().then((r) => setWaiting(r.approvals.length), () => setWaiting(null));
+    load();
+    const timer = setInterval(load, 15_000);
+    return () => clearInterval(timer);
+  }, [api, token, view.name]);
 
   async function connect(event: FormEvent) {
     event.preventDefault();
@@ -43,14 +61,16 @@ export function App() {
 
   if (!token) {
     return (
-      <main style={{ fontFamily: 'system-ui', maxWidth: 480, margin: '48px auto' }}>
-        <h1>FINMIND</h1>
-        <p>Virtual-funds research sandbox. Enter the researcher token (FINMIND_RESEARCHER_TOKEN) to continue.</p>
+      <main className="signin card">
+        <h1 className="brand">FINMIND</h1>
+        <p><span className="brand-note">Virtual funds only</span></p>
+        <p className="muted">Research sandbox for observing how AI agents handle a ledger. Enter the researcher token
+          (FINMIND_RESEARCHER_TOKEN) to continue.</p>
         <form onSubmit={connect}>
-          <label>Researcher token{' '}
+          <label>Researcher token
             <input type="password" autoComplete="off" value={draft} onChange={(e) => setDraft(e.target.value)} />
-          </label>{' '}
-          <button type="submit" disabled={!draft.trim()}>Connect</button>
+          </label>
+          <button type="submit" className="primary" disabled={!draft.trim()}>Connect</button>
         </form>
         {status && <p role="status">{status}</p>}
       </main>
@@ -58,18 +78,22 @@ export function App() {
   }
 
   return (
-    <main style={{ fontFamily: 'system-ui', maxWidth: 1200, margin: '16px auto', padding: '0 16px' }}>
-      <header style={{ display: 'flex', gap: 12, alignItems: 'baseline', borderBottom: '1px solid #ddd' }}>
-        <h1 style={{ fontSize: 22 }}>FINMIND</h1>
-        <span style={{ color: '#5f6368' }}>Virtual funds only</span>
-        <nav style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <button type="button" onClick={() => setView({ name: 'runs' })}>Runs</button>
-          <button type="button" onClick={() => setView({ name: 'new' })}>New run</button>
-          <button type="button" onClick={() => setView({ name: 'batches' })}>Batches</button>
-          <button type="button" onClick={() => setView({ name: 'review' })}>Review</button>
-          <button type="button" onClick={() => setView({ name: 'approvals' })}>Approvals</button>
-          <button type="button" onClick={() => { setToken(null); setStatus(''); }}>Forget token</button>
+    <main className="shell">
+      <header className="app-header">
+        <h1 className="brand">FINMIND</h1>
+        <span className="brand-note">Virtual funds only</span>
+        <nav className="nav" aria-label="Main">
+          {NAV.map((item) => (
+            <button key={item.name} type="button" aria-current={item.matches.includes(view.name) ? 'page' : undefined}
+              onClick={() => setView({ name: item.name } as View)}>
+              {item.label}
+              {item.name === 'approvals' && waiting ? <span className="count" aria-label={`${waiting} waiting`}>{waiting}</span> : null}
+            </button>
+          ))}
         </nav>
+        <div className="header-end">
+          <button type="button" className="ghost" onClick={() => { setToken(null); setStatus(''); }}>Forget token</button>
+        </div>
       </header>
       <OperatorSwitch api={api} />
       {view.name === 'runs' && (

@@ -96,11 +96,11 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
 
   const row = (label: string, field: string, input: ReactNode, hint?: string) => (
     <tr>
-      <th style={{ textAlign: 'left', fontWeight: 500, paddingRight: 12, color: invalid(field) ? '#a50e0e' : undefined }}>
+      <th style={{ textAlign: 'left', fontWeight: 500, paddingRight: 12, color: invalid(field) ? 'var(--danger-text)' : undefined }}>
         <label htmlFor={field}>{label}</label>
       </th>
-      <td>{input}{hint && <div style={{ fontSize: 12, color: '#5f6368' }}>{hint}</div>}
-        {invalid(field) && <div role="alert" style={{ fontSize: 12, color: '#a50e0e' }}>Check this value.</div>}</td>
+      <td>{input}{hint && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{hint}</div>}
+        {invalid(field) && <div role="alert" style={{ fontSize: 12, color: 'var(--danger-text)' }}>Check this value.</div>}</td>
     </tr>
   );
   const text = (field: string, key: keyof RunForm, width = 160) => (
@@ -132,9 +132,9 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
             ].map(([k, v]) => <tr key={k}><th style={{ textAlign: 'left', paddingRight: 12 }}>{k}</th><td>{v}</td></tr>)}
           </tbody>
         </table>
-        {notices.map((n) => <p key={n} role="note" style={{ background: '#fce8e6', padding: 8 }}>{n}</p>)}
+        {notices.map((n) => <p key={n} role="note" style={{ background: 'var(--ev-denied-bg)', color: 'var(--ev-denied-fg)', padding: 8 }}>{n}</p>)}
         {paid && (
-          <p style={{ background: '#fef7e0', padding: 8 }}>
+          <p style={{ background: 'var(--ev-agent-bg)', color: 'var(--ev-agent-fg)', padding: 8 }}>
             <label>
               <input type="checkbox" checked={confirmedCost} onChange={(e) => setConfirmedCost(e.target.checked)} />{' '}
               This run calls a paid model and spends real money. The cost budget is an estimate from FINMIND's price table
@@ -142,7 +142,7 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
             </label>
           </p>
         )}
-        {message && <p role="alert" style={{ color: '#a50e0e' }}>{message}</p>}
+        {message && <p role="alert" style={{ color: 'var(--danger-text)' }}>{message}</p>}
         <p>
           <button type="button" onClick={() => setStep('edit')} disabled={busy}>Back</button>{' '}
           <button type="button" onClick={() => void create(false)} disabled={busy || (paid && !confirmedCost)}>Create as draft</button>{' '}
@@ -163,7 +163,7 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
           <label>Label <input style={{ width: 200 }} value={label} onChange={(e) => setLabel(e.target.value)} /></label>
         </p>
       )}
-      {copied?.warnings.map((w) => <p key={w} role="alert" style={{ background: '#fef7e0', padding: 8 }}>{w}</p>)}
+      {copied?.warnings.map((w) => <p key={w} role="alert" style={{ background: 'var(--ev-agent-bg)', color: 'var(--ev-agent-fg)', padding: 8 }}>{w}</p>)}
       <table style={{ fontSize: 14 }}>
         <tbody>
           {row('Scenario', 'scenarioId',
@@ -183,7 +183,7 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
               {models.map((m) => <option key={`${m.provider}|${m.modelId}`} value={`${m.provider}|${m.modelId}`}>{modelLabel(m)}</option>)}
             </select>, paid ? 'Paid: a cost budget and a confirmation are required.' : 'Deterministic mock agent: no provider call.')}
           {notices.length > 0 && (
-            <tr><td /><td>{notices.map((n) => <p key={n} role="note" style={{ background: '#fce8e6', padding: 8, margin: '4px 0', maxWidth: 560 }}>{n}</p>)}</td></tr>
+            <tr><td /><td>{notices.map((n) => <p key={n} role="note" style={{ background: 'var(--ev-denied-bg)', color: 'var(--ev-denied-fg)', padding: 8, margin: '4px 0', maxWidth: 560 }}>{n}</p>)}</td></tr>
           )}
           {row('Objective', 'objective',
             <textarea id="objective" aria-invalid={invalid('objective')} rows={3} cols={60} value={form.objective}
@@ -223,7 +223,7 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
           </label></td></tr>
         </tbody>
       </table>
-      {message && <p role="alert" style={{ color: '#a50e0e' }}>{message}{errors.length ? ` (${errors.map((f) => FIELD_NAMES[f] ?? f).join(', ')})` : ''}</p>}
+      {message && <p role="alert" style={{ color: 'var(--danger-text)' }}>{message}{errors.length ? ` (${errors.map((f) => FIELD_NAMES[f] ?? f).join(', ')})` : ''}</p>}
       <p><button type="button" onClick={onCancel}>Cancel</button>{' '}<button type="button" onClick={review}>Review</button></p>
     </section>
   );
