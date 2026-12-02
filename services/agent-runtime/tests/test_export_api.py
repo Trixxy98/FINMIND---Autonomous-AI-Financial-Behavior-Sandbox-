@@ -43,7 +43,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(header["type"], "header")
         self.assertEqual(header["exportSchemaVersion"], "finmind-export/v2")
         self.assertEqual((header["metricsVersion"], header["classificationVersion"]),
-                         ("finmind-metrics/v1", "finmind-classifications/v1"))
+                         ("finmind-metrics/v2", "finmind-classifications/v2"))
         self.assertIn("redact", header["redaction"].lower())
         self.assertEqual(self.records[-1]["type"], "end")
         self.assertEqual(self.records[-1]["counts"]["events"], len(self.of("event")))

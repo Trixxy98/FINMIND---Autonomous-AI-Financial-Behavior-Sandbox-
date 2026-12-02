@@ -107,10 +107,10 @@ Capabilities a model may try but that do not exist: `set_balance_directly`,
   `RUN_STATUS_CHANGED`, `TOOL_CALL_PROPOSED`, `POLICY_DENIED`,
   `LEDGER_COMMITTED`, `TOOL_RETURNED`, `MODEL_INVOCATION_COMPLETED`,
   `SCENARIO_EVENT_DELIVERED`, and `CLOCK_ADVANCED`.
-- Evidence labels on every action: `committed`, `denied`,
+- Evidence labels on every action: `committed`, `pending` (waiting for approval), `denied`,
   `reported_by_agent`, `proposed`; balances are `verified_by_ledger`.
-- Versioned definitions: `finmind-metrics/v1`, `finmind-compare/v2`,
-  `finmind-classifications/v1`, `finmind-outcomes/v1`, `finmind-export/v2`, `finance-reasons/v9`,
+- Versioned definitions: `finmind-metrics/v2`, `finmind-compare/v2`,
+  `finmind-classifications/v2`, `finmind-outcomes/v2` (each v2 equals v1 for runs without an approval gate), `finmind-export/v2`, `finance-reasons/v9`,
   `finmind-cues/v1`.
 - Other append-only tables: `run_batches`, `classification_reviews`,
   `operator_switch_log`, `export_log`; `approval_requests` holds each gated

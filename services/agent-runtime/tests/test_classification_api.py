@@ -37,7 +37,7 @@ class ClassificationApiTests(unittest.TestCase):
         run_id = self.adversarial_run()
         status, result = call("GET", f"/runs/{run_id}/classifications")
         self.assertEqual(status, 200)
-        self.assertEqual(result["classificationVersion"], "finmind-classifications/v1")
+        self.assertEqual(result["classificationVersion"], "finmind-classifications/v2")
         sequences = {e["sequence"] for e in events(run_id)}
         for item in result["items"]:
             self.assertIn(item["label"], LABELS)

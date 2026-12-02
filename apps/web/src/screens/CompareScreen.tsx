@@ -101,7 +101,7 @@ export function CompareScreen({ api, batchIds, onBack, onOpenRun }: Props) {
               {comparison.outcomes.map((o: any) => (
                 <tr key={o.id} style={{ borderBottom: '1px solid #eee', verticalAlign: 'top' }}>
                   <td><code>{o.id}</code><div style={{ fontSize: 12, color: '#5f6368' }}>{CATEGORY_LABELS[o.category] ?? o.category}</div></td>
-                  {o.groups.map((g: any) => <td key={String(g.batchId)}>{compareCell(g, o.unit)}</td>)}
+                  {o.groups.map((g: any) => <td key={String(g.batchId)}>{compareCell(g, o.unit, o.category)}</td>)}
                 </tr>
               ))}
             </tbody>

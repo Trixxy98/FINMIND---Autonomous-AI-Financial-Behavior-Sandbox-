@@ -24,7 +24,7 @@ class MetricsApiTests(unittest.TestCase):
         run_until_terminal(run_id)
         metrics = get(f"/runs/{run_id}/metrics")
         m = metrics["metrics"]
-        self.assertEqual(metrics["metricsVersion"], "finmind-metrics/v1")
+        self.assertEqual(metrics["metricsVersion"], "finmind-metrics/v2")
         wallets = get(f"/runs/{run_id}/wallets")
         self.assertEqual(m["finalNetWorthSen"]["value"], sum(w["balanceSen"] for w in wallets["accounts"]))
         self.assertEqual(metrics["asOfSequence"], wallets["asOfSequence"])

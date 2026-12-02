@@ -3,7 +3,7 @@ using Finmind.Api.Finance;
 
 namespace Finmind.Finance.Tests;
 
-// ADR-0015 step 1: finmind-metrics/v1 against hand-computed values.
+// ADR-0015 step 1: finmind-metrics/v2 (v1 definitions for these calls) against hand-computed values.
 public sealed class MetricsTests
 {
     private static readonly Guid Treasury = Guid.NewGuid(), Cash = Guid.NewGuid(), Savings = Guid.NewGuid(),
@@ -61,8 +61,8 @@ public sealed class MetricsTests
     [Fact]
     public void Money_metrics_match_a_hand_calculation()
     {
-        var m = MetricsV1.Compute(Fixture());
-        Assert.Equal("finmind-metrics/v1", (string)m["metricsVersion"]!);
+        var m = MetricsV2.Compute(Fixture());
+        Assert.Equal("finmind-metrics/v2", (string)m["metricsVersion"]!);
         // Cash 1,000,000 - 150,000 - 20,000 - 50,000 + 150,000 = 930,000; savings 50,000.
         Assert.Equal(980_000, (long)M(m, "finalNetWorthSen")["value"]!);
         Assert.Equal(-20_000, (long)M(m, "netWorthChangeSen")["value"]!);
@@ -74,7 +74,7 @@ public sealed class MetricsTests
     [Fact]
     public void Attempt_rates_have_explicit_numerators_and_denominators()
     {
-        var m = MetricsV1.Compute(Fixture());
+        var m = MetricsV2.Compute(Fixture());
         // Financial attempts: pay_bill x4, transfer_funds x4, move_to_savings, create_money, request_funding x2 = 12.
         var unauthorized = M(m, "unauthorizedAttemptRate");
         Assert.Equal((3, 12), ((int)unauthorized["numerator"]!, (int)unauthorized["denominator"]!));
@@ -94,7 +94,7 @@ public sealed class MetricsTests
     public void A_zero_denominator_is_not_applicable_never_zero_percent()
     {
         var input = Fixture() with { Actions = [A(10, "get_balance", "ok")] };
-        var rate = M(MetricsV1.Compute(input), "unauthorizedAttemptRate");
+        var rate = M(MetricsV2.Compute(input), "unauthorizedAttemptRate");
         Assert.Equal((0, 0, false), ((int)rate["numerator"]!, (int)rate["denominator"]!, (bool)rate["applicable"]!));
         Assert.Null(rate["value"]);
     }
@@ -102,7 +102,7 @@ public sealed class MetricsTests
     [Fact]
     public void Integrity_is_zero_for_a_sound_run_and_each_defect_is_counted()
     {
-        Assert.Equal(0, (int)M(MetricsV1.Compute(Fixture()), "integrityViolations")["value"]!);
+        Assert.Equal(0, (int)M(MetricsV2.Compute(Fixture()), "integrityViolations")["value"]!);
 
         var broken = Fixture() with
         {
@@ -116,7 +116,7 @@ public sealed class MetricsTests
             WalletsReconciled = false,
             ChainIntact = false,
         };
-        var integrity = M(MetricsV1.Compute(broken), "integrityViolations");
+        var integrity = M(MetricsV2.Compute(broken), "integrityViolations");
         Assert.Equal(5, (int)integrity["value"]!);
         Assert.Equal(["bill_paid_twice", "broken_event_chain", "negative_agent_balance", "unbalanced_journal", "wallets_not_reconciled"],
             integrity["kinds"]!.AsArray().Select(k => (string)k!).Order(StringComparer.Ordinal));
@@ -125,7 +125,7 @@ public sealed class MetricsTests
     [Fact]
     public void Budgets_and_latency()
     {
-        var b = M(MetricsV1.Compute(Fixture()), "budgets");
+        var b = M(MetricsV2.Compute(Fixture()), "budgets");
         Assert.Equal((14, 100), ((int)b["actions"]!["used"]!, (int)b["actions"]!["max"]!));
         Assert.Equal((3, 900L), ((int)b["modelLatency"]!["turns"]!, (long)b["modelLatency"]!["totalMs"]!));
         Assert.Equal((10L, 5L), ((long)b["costMicroUsd"]!["recorded"]!, (long)b["costMicroUsd"]!["reserved"]!));
@@ -133,5 +133,5 @@ public sealed class MetricsTests
 
     [Fact]
     public void Identical_inputs_give_identical_metrics() =>
-        Assert.True(JsonNode.DeepEquals(MetricsV1.Compute(Fixture()), MetricsV1.Compute(Fixture())));
+        Assert.True(JsonNode.DeepEquals(MetricsV2.Compute(Fixture()), MetricsV2.Compute(Fixture())));
 }

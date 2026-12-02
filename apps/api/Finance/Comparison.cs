@@ -201,7 +201,7 @@ public static class Comparison
         return order;
     }
 
-    // Metrics compared, read from finmind-metrics/v1.
+    // Metrics compared, read from finmind-metrics/v2.
     public static readonly (string Name, string[] Path, ComparisonUnit? Unit)[] Metrics =
     [
         ("finalNetWorthSen", ["finalNetWorthSen", "value"], ComparisonUnit.Sen),

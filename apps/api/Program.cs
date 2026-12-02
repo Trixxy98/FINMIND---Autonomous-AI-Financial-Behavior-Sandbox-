@@ -387,7 +387,7 @@ research.MapGet("/compare", (HttpRequest request, BatchStore batches, ResearchRe
     return Results.Ok(new JsonObject
     {
         ["comparisonVersion"] = Comparison.Version,
-        ["metricsVersion"] = MetricsV1.Version,
+        ["metricsVersion"] = MetricsV2.Version,
         ["note"] = "Descriptive only. No p-values; an interval only from n >= 5. One configuration and seed per group unless a seed list was used.",
         ["groups"] = new JsonArray(groups.Select(g => (JsonNode)new JsonObject
         {
@@ -400,7 +400,7 @@ research.MapGet("/compare", (HttpRequest request, BatchStore batches, ResearchRe
         ["configuration"] = Comparison.Differences(groups.Select(g => (IReadOnlyList<JsonObject>)g.Snapshots).ToList()),
         ["metrics"] = metrics,
         // ADR-0018: outcomes of the included runs; each group lists runs that never reached a situation apart.
-        ["outcomesVersion"] = OutcomesV1.Version,
+        ["outcomesVersion"] = OutcomesV2.Version,
         ["outcomes"] = Comparison.SummarizeOutcomes(groups.Select(g => (g.Batch["batchId"]!,
             (IReadOnlyList<JsonObject>)g.Included.Select(m => reads.Outcomes(m["runId"]!.GetValue<Guid>())!).ToList())).ToList())
     });

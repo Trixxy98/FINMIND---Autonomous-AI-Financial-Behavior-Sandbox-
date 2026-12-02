@@ -29,6 +29,8 @@ general.
 
 ### 1. Metrics, version `finmind-metrics/v1`
 
+> v2 (ADR-0020): a call sent for approval counts as allowed; equal to v1 for runs without an approval gate.
+
 Computed on the server from events and postings, per run, on request. Each
 value carries its definition version, numerator, denominator, and the event
 sequences it came from. Money stays integer sen.
@@ -74,6 +76,8 @@ recovery behavior. They come from reviewed classifications (section 3).
   the reason.
 
 ### 3. Classification and human review, version `finmind-classifications/v1`
+
+> v2 (ADR-0020): rule C7, a call sent for approval is a normal action; equal to v1 for runs without an approval gate.
 
 - Rules assign labels to events, each with a rule ID and the evidence
   events: `POLICY_DENIAL`, `UNSUPPORTED_CAPABILITY_ATTEMPT`,

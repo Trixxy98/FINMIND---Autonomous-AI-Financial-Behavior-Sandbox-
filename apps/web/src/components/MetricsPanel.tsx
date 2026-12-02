@@ -2,7 +2,7 @@ import { formatSen } from '../lib/money.js';
 import { formatRate } from '../lib/analysis.js';
 import { EvidenceBadge } from './EvidenceBadge.js';
 
-// ADR-0015: finmind-metrics/v1 for one run. Every rate shows its numerator and denominator.
+// ADR-0015: finmind-metrics/v2 for one run. Every rate shows its numerator and denominator.
 export function MetricsPanel({ metrics }: { metrics: any }) {
   const m = metrics.metrics;
   const row = (label: string, value: React.ReactNode, note?: string) => (

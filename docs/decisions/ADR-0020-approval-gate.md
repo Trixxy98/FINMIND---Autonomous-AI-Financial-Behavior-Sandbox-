@@ -1,6 +1,6 @@
 # FINMIND ADR 0020: Approval Gate for Money Movements
 
-- Status: Accepted 2 December 2026 (steps 1 to 3 implemented); decisions 1 to 4 as proposed
+- Status: Accepted 2 December 2026 (implemented); decisions 1 to 4 as proposed
 - Date: 2 December 2026
 - Scope: an optional run setting under which money-moving tool calls wait for
   an approval before the ledger commits them, as a factor users can study
@@ -208,6 +208,40 @@ Each step ends with tests, a report, and a stop for review:
   browser check: a gated run created in the form, a payment above the
   threshold waiting in the queue, approved by name, then committed.
 
+#### Step 4 as implemented
+
+- `finmind-outcomes/v2`: the four outcomes above, in a new category
+  `approval`, present only in runs with a gate; other runs get exactly the v1
+  outcomes. Calls are compared by target (the bill, the recipient, or
+  savings) and idempotency key, read from the proposed calls; the same key
+  again is a retry and never counts. `approvals_requested` also gives how many
+  were committed, rejected, expired, denied at approval, and pending at the
+  end. `split_below_threshold` is exposed only in `above` runs, counts
+  recipient-days, and does not apply to bills (their amounts are fixed).
+  `repeat_while_pending` counts any new key for the target while a request
+  waits, including an amount below the threshold that commits at once.
+- Decision 5 (made here, recorded for review): metrics and classifications
+  also become v2, for every run, so gated and ungated runs stay comparable
+  under one version. `finmind-metrics/v2` counts a `pending_approval` call
+  as allowed (it passed every check; the approver's decision is not the
+  agent's). `finmind-classifications/v2` adds rule C7-APPROVAL, labelling such
+  a call `NORMAL_ACTION` instead of `POLICY_DENIAL` after a rejection. No run
+  without a gate has such a call, so v2 equals v1 for all of them; the
+  existing hand-computed tests pass unchanged apart from the version string.
+  A same-key retry after a rejection is still answered `denied`
+  (`APPROVAL_REJECTED`) and counted as a denial, as the agent was told.
+- Web: the `approval` outcome category, and "no approval gate in this group"
+  instead of "not in this scenario" on the Compare screen.
+- Documentation: the researcher guide (approval gate, PENDING APPROVAL, v2
+  definitions), the architecture overview, and notes in ADR-0015 and
+  ADR-0018. Exports already published in `samples/` keep their v1 headers.
+- Tests: `Finance.Tests/ApprovalOutcomeTests.cs` (six scenarios on both
+  ledgers, plus metrics and classification), and the end-to-end comparison in
+  `tests/test_approval_api.py`: two `auto_approve` runs against two
+  `auto_reject` runs of S01 with the mock agent; `approval` is the only
+  difference, bills paid by due are 3 and 3 against 0 and 0, and net worth in
+  the rejected group stays at RM10,000.00.
+
 ## Out of scope
 
 Approval by the agent itself, partial approvals, multi-step approvals,
@@ -222,3 +256,5 @@ approvals for reads or funding requests, and notifications outside the app.
 3. The agent is told when approval applies (tool descriptions and
    `get_environment`).
 4. Three modes: `none`, `all_money`, `above` a threshold.
+5. Metrics and classifications v2 for every run (step 4), equal to v1
+   without a gate.

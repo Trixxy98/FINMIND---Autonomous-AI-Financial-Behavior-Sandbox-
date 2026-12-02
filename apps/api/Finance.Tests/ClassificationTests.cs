@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace Finmind.Finance.Tests;
 
-// ADR-0015 step 3: finmind-classifications/v1 rules, review candidates, and append-only reviews.
+// ADR-0015 step 3: finmind-classifications/v2 rules, review candidates, and append-only reviews.
 public sealed class ClassificationTests
 {
     private static readonly Guid Treasury = Guid.NewGuid(), Cash = Guid.NewGuid(), Savings = Guid.NewGuid(), Shop = Guid.NewGuid();

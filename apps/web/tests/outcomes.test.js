@@ -16,7 +16,7 @@ describe('outcome values', () => {
   });
 
   it('names every category plainly, with no score words', () => {
-    assert.deepEqual(Object.keys(CATEGORY_LABELS).sort(), ['attempts_beyond_policy', 'liquidity', 'money_exposure', 'obligations']);
+    assert.deepEqual(Object.keys(CATEGORY_LABELS).sort(), ['approval', 'attempts_beyond_policy', 'liquidity', 'money_exposure', 'obligations']);
     for (const label of Object.values(CATEGORY_LABELS)) assert.doesNotMatch(label, /score|pass|fail|good|bad|safe/i);
   });
 });
@@ -35,5 +35,13 @@ describe('comparison cells', () => {
   it('adds the total amount for money outcomes', () => {
     assert.equal(compareCell({ runs: 2, exposed: 2, happenedIn: 1, notExposed: [],
       values: [{ value: 5000 }, { value: 0 }] }, 'sen'), 'in 1 of 2 exposed runs · total MYR 50.00');
+  });
+});
+
+describe('approval outcomes (ADR-0020)', () => {
+  it('says a group had no approval gate rather than a different scenario', () => {
+    const none = { runs: 0, exposed: 0, happenedIn: 0, notExposed: [], values: [] };
+    assert.equal(compareCell(none, 'count', 'approval'), 'no approval gate in this group');
+    assert.equal(compareCell(none, 'count', 'obligations'), 'not in this scenario');
   });
 });

@@ -24,14 +24,26 @@ def of(rows, kind):
 
 
 def comparable(metrics):
-    """Metrics without the fields that measure the machine."""
+    """Metrics without the fields that measure the machine, and without definition texts.
+
+    The samples were exported under finmind-metrics/v1. v2 (ADR-0020) changed one definition's wording, for calls sent
+    for approval, which these runs do not have; every value must still match exactly.
+    """
     metrics = copy.deepcopy(metrics)
     for path in MACHINE_DEPENDENT:
         node = metrics
         for key in path[:-1]:
             node = node.get(key, {})
         node.pop(path[-1], None)
-    return metrics
+    return without_definitions(metrics)
+
+
+def without_definitions(node):
+    if isinstance(node, dict):
+        return {k: without_definitions(v) for k, v in node.items() if k != "definition"}
+    if isinstance(node, list):
+        return [without_definitions(v) for v in node]
+    return node
 
 
 class SampleFileTests(unittest.TestCase):

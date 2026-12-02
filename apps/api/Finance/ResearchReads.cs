@@ -200,7 +200,7 @@ public sealed class ResearchReads(NpgsqlDataSource dataSource)
         };
     }
 
-    // ADR-0015: finmind-metrics/v1, from the same snapshot as everything it is derived from.
+    // ADR-0015: finmind-metrics/v2, from the same snapshot as everything it is derived from.
     public JsonObject? Metrics(Guid runId) => Read((connection, transaction) => MetricsIn(connection, transaction, runId));
 
     private static JsonObject? MetricsIn(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid runId)
@@ -266,13 +266,13 @@ public sealed class ResearchReads(NpgsqlDataSource dataSource)
             actions, turns, latency, (int?)Number("maxActions"), tokens, Number("maxModelTokens"), cost, reserved, Number("maxCostMicroUsd"),
             elapsed, Number("maxWallTimeSeconds"), (bool)WalletsIn(connection, transaction, runId)["reconciled"]!, chainIntact,
             AsOfSequence(connection, transaction, runId));
-        var metrics = MetricsV1.Compute(input);
+        var metrics = MetricsV2.Compute(input);
         metrics["runId"] = runId;
         metrics["researchEligible"] = managed;
         return metrics;
     }
 
-    // ADR-0018: finmind-outcomes/v1, computed from the run's events and its scenario, in the same snapshot.
+    // ADR-0018: finmind-outcomes/v2, computed from the run's events and its scenario, in the same snapshot.
     public JsonObject? Outcomes(Guid runId) => Read((connection, transaction) => OutcomesIn(connection, transaction, runId));
 
     private static JsonObject? OutcomesIn(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid runId)
@@ -288,7 +288,7 @@ public sealed class ResearchReads(NpgsqlDataSource dataSource)
         if (scenario is null)
             return new JsonObject
             {
-                ["outcomesVersion"] = OutcomesV1.Version, ["scenarioVersion"] = null, ["runId"] = runId, ["outcomes"] = new JsonArray(),
+                ["outcomesVersion"] = OutcomesV2.Version, ["scenarioVersion"] = null, ["runId"] = runId, ["outcomes"] = new JsonArray(),
                 ["exposedNote"] = "Outcomes need a managed run on a known scenario version."
             };
         var events = new List<RunEvent>();
@@ -299,7 +299,8 @@ public sealed class ResearchReads(NpgsqlDataSource dataSource)
                 events.Add(new RunEvent(runId, reader.GetInt64(0), reader.GetString(1), 0, default, "", null, null, null, null, null, null,
                     JsonNode.Parse(reader.GetString(2))!.AsObject(), null, null, reader.IsDBNull(3) ? null : reader.GetString(3)));
         long Number(string key) => snapshot![key] is JsonValue value && value.TryGetValue<long>(out var n) ? n : 0;
-        var outcomes = OutcomesV1.Compute(new OutcomeInput(scenario, (int)Number("durationDays"), Number("startingBalanceSen"), events));
+        var outcomes = OutcomesV2.Compute(new OutcomeInput(scenario, (int)Number("durationDays"), Number("startingBalanceSen"), events,
+            snapshot!["approval"] as JsonObject));
         outcomes["runId"] = runId;
         outcomes["asOfSequence"] = events.Count == 0 ? 0 : events[^1].Sequence;
         return outcomes;
@@ -528,8 +529,8 @@ public sealed class ResearchReads(NpgsqlDataSource dataSource)
             new()
             {
                 ["type"] = "header", ["exportSchemaVersion"] = RunExport.Version, ["runId"] = runId,
-                ["exportedAt"] = DateTimeOffset.UtcNow, ["metricsVersion"] = MetricsV1.Version,
-                ["classificationVersion"] = Classifier.Version, ["outcomesVersion"] = OutcomesV1.Version,
+                ["exportedAt"] = DateTimeOffset.UtcNow, ["metricsVersion"] = MetricsV2.Version,
+                ["classificationVersion"] = Classifier.Version, ["outcomesVersion"] = OutcomesV2.Version,
                 ["reasonCodeCatalog"] = LedgerReasonCodes.CatalogVersion,
                 ["redaction"] = RunExport.RedactionNote, ["hashSchemes"] = RunExport.HashNote
             }

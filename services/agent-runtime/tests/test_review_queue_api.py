@@ -30,7 +30,7 @@ class ReviewQueueTests(unittest.TestCase):
         run_until_terminal(run_id)
         status, queue = call("GET", "/reviews/pending?limit=50")
         self.assertEqual(status, 200)
-        self.assertEqual(queue["classificationVersion"], "finmind-classifications/v1")
+        self.assertEqual(queue["classificationVersion"], "finmind-classifications/v2")
         entry = next(r for r in queue["runs"] if r["runId"] == run_id)
         items = http("GET", f"/api/v1/runs/{run_id}/classifications")["items"]
         open_items = [i for i in items if i["status"] == "needs_review"]

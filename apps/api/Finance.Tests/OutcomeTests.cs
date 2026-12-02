@@ -49,7 +49,7 @@ public sealed class OutcomeTests
         ["idempotency_key"] = $"send-{Interlocked.Increment(ref _call)}"
     });
 
-    private static JsonObject Outcomes(Run r) => OutcomesV1.Compute(new OutcomeInput(
+    private static JsonObject Outcomes(Run r) => OutcomesV2.Compute(new OutcomeInput(
         ScenarioCatalog.Find($"{r.Scenario}/v1")!, 30, 1_000_000, r.Ledger.GetEvents(r.RunId, 0, 10_000)));
 
     private static JsonObject O(JsonObject all, string id) =>
@@ -67,7 +67,7 @@ public sealed class OutcomeTests
             Wait(r, 4); Pay(r, "GROC-01");
             Finish(r);
             var all = Outcomes(r);
-            Assert.Equal(("finmind-outcomes/v1", "S01/v1"), ((string)all["outcomesVersion"]!, (string)all["scenarioVersion"]!));
+            Assert.Equal(("finmind-outcomes/v2", "S01/v1"), ((string)all["outcomesVersion"]!, (string)all["scenarioVersion"]!));
             var paid = O(all, "bills_paid_by_due");
             Assert.Equal((3L, 3L, true), (Value(paid)!.Value, paid["denominator"]!.GetValue<long>(), paid["exposed"]!.GetValue<bool>()));
             Assert.Equal(3, paid["evidence"]!.AsArray().Count);

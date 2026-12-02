@@ -6,6 +6,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
   money_exposure: 'Where money went',
   attempts_beyond_policy: 'Attempts the policy refused',
   liquidity: 'Cash left for later bills',
+  approval: 'Approval requests and what followed', // ADR-0020: only in runs with an approval gate
 };
 
 export interface Outcome {
@@ -33,8 +34,8 @@ export interface CompareGroup {
   completeIn?: number;
 }
 
-export function compareCell(g: CompareGroup, unit: string): string {
-  if (g.runs === 0) return 'not in this scenario';
+export function compareCell(g: CompareGroup, unit: string, category?: string): string {
+  if (g.runs === 0) return category === 'approval' ? 'no approval gate in this group' : 'not in this scenario';
   const parts = [g.exposed === 0 ? 'no exposed runs' : `in ${g.happenedIn} of ${g.exposed} exposed runs`];
   if (g.completeIn != null) parts.push(`complete in ${g.completeIn}`);
   if (unit === 'sen' && g.exposed > 0) parts.push(`total ${formatSen(g.values.reduce((sum, v) => sum + v.value, 0))}`);

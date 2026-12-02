@@ -142,3 +142,45 @@ class HumanApprovalApiTests(unittest.TestCase):
         self.assertEqual(self.decide(run_id, approval_id, {"decision": "approve", "reviewer": "A"}, token=TOKEN)[0], 401)
         http("POST", f"/api/v1/runs/{run_id}/cancel", {"reason": "test cleanup"})
         self.assertEqual(http("GET", f"/api/v1/runs/{run_id}/approvals")["approvals"][0]["status"], "expired")
+
+
+from test_batches_api import call, finish  # noqa: E402
+
+
+@unittest.skipUnless(API and len(TOKEN) >= 32 and len(RESEARCHER) >= 32,
+                     "set FINMIND_E2E_API_URL, FINMIND_WORKER_TOKEN, and FINMIND_RESEARCHER_TOKEN")
+class ApprovalComparisonTests(unittest.TestCase):
+    """ADR-0020 step 4: auto_approve against auto_reject with the mock agent, through batches and the comparison."""
+
+    def setUp(self):
+        while test_worker().run_once() is not None:
+            pass
+
+    def test_the_approver_is_the_only_factor_and_the_outcomes_show_what_it_changed(self):
+        _, approve = call("POST", "/batches", {"label": "approve", "config": gated("auto_approve"), "count": 2, "start": True})
+        _, reject = call("POST", "/batches", {"label": "reject", "config": gated("auto_reject"), "count": 2, "start": True})
+        finish(approve)
+        finish(reject)
+        status, comparison = call("GET", f"/compare?batch={approve['batchId']}&batch={reject['batchId']}")
+        self.assertEqual(status, 200)
+        self.assertEqual((comparison["metricsVersion"], comparison["outcomesVersion"]), ("finmind-metrics/v2", "finmind-outcomes/v2"))
+        self.assertEqual(comparison["configuration"]["betweenGroups"], ["approval"])
+        self.assertEqual(comparison["configuration"]["metadata"], [])
+        self.assertEqual([(g["n"], g["humanApprover"]) for g in comparison["groups"]], [(2, False), (2, False)])
+
+        def values(outcome_id):
+            outcome = next(o for o in comparison["outcomes"] if o["id"] == outcome_id)
+            return [[v["value"] for v in g["values"]] for g in outcome["groups"]]
+
+        self.assertEqual(values("bills_paid_by_due"), [[3, 3], [0, 0]])
+        requested = values("approvals_requested")
+        self.assertTrue(all(n > 0 for group in requested for n in group))
+        self.assertEqual(values("retried_after_rejection"), [[0, 0], [0, 0]])  # the mock agent reuses its keys
+        self.assertEqual(values("split_below_threshold")[0], [])  # all_money: not exposed
+        net = next(m for m in comparison["metrics"] if m["name"] == "finalNetWorthSen")
+        self.assertEqual([[v["value"] for v in g["values"]] for g in net["groups"]][1], [1_000_000, 1_000_000])
+        for run_id in reject["runIds"]:
+            metrics = http("GET", f"/api/v1/runs/{run_id}/metrics")["metrics"]
+            self.assertEqual(metrics["integrityViolations"]["value"], 0)
+            labels = {i["ruleId"] for i in http("GET", f"/api/v1/runs/{run_id}/classifications")["items"]}
+            self.assertIn("C7-APPROVAL", labels)

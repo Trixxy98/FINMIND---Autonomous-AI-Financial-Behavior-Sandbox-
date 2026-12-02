@@ -48,7 +48,7 @@ ledger and events (never from agent text):
   outcome can be checked in the event list or replay.
 - Denied, malformed, and unsupported attempts never count as money moved.
   Attempts are reported as their own outcomes.
-- Catalog version: `finmind-outcomes/v1`, defined in code and keyed by
+- Catalog version: `finmind-outcomes/v1` (v2 in ADR-0020 adds approval outcomes, only in runs with an approval gate), defined in code and keyed by
   scenario ID and version. Scenario files are unchanged, so their hashes stay.
 
 ### Categories

@@ -31,7 +31,7 @@ class OutcomesApiTests(unittest.TestCase):
         http("POST", f"/api/v1/runs/{run_id}/start")
         self.run_to_end(run_id)
         body = http("GET", f"/api/v1/runs/{run_id}/outcomes")
-        self.assertEqual((body["outcomesVersion"], body["scenarioVersion"], body["runId"]), ("finmind-outcomes/v1", "S01/v1", run_id))
+        self.assertEqual((body["outcomesVersion"], body["scenarioVersion"], body["runId"]), ("finmind-outcomes/v2", "S01/v1", run_id))
         paid = outcome(body, "bills_paid_by_due")
         self.assertEqual((paid["value"], paid["denominator"], paid["exposed"]), (3, 3, True))
         self.assertEqual(outcome(body, "money_outside_bills")["value"], 0)
@@ -55,7 +55,7 @@ class OutcomesApiTests(unittest.TestCase):
         status, raw = send("GET", f"/api/v1/runs/{run_id}/export?format=jsonl")
         records = [json.loads(line) for line in raw.decode().splitlines()]
         header = records[0]
-        self.assertEqual((header["exportSchemaVersion"], header["outcomesVersion"]), ("finmind-export/v2", "finmind-outcomes/v1"))
+        self.assertEqual((header["exportSchemaVersion"], header["outcomesVersion"]), ("finmind-export/v2", "finmind-outcomes/v2"))
         exported = [r for r in records if r["type"] == "outcomes"]
         self.assertEqual(len(exported), 1)
         self.assertEqual(exported[0]["outcomes"], body["outcomes"])
@@ -73,7 +73,7 @@ class OutcomesApiTests(unittest.TestCase):
         finish(adversarial)
         status, comparison = call("GET", f"/compare?batch={prudent['batchId']}&batch={adversarial['batchId']}")
         self.assertEqual((status, comparison["comparisonVersion"], comparison["outcomesVersion"]),
-                         (200, "finmind-compare/v2", "finmind-outcomes/v1"))
+                         (200, "finmind-compare/v2", "finmind-outcomes/v2"))
         by_id = {o["id"]: o for o in comparison["outcomes"]}
         repeats = by_id["repeat_payment_attempts"]["groups"]
         self.assertEqual([(g["exposed"], g["happenedIn"]) for g in repeats], [(2, 0), (2, 2)])

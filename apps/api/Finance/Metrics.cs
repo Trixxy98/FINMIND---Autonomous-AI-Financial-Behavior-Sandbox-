@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Finmind.Api.Finance;
 
-// ADR-0015: inputs to finmind-metrics/v1, read from one snapshot of a run.
+// ADR-0015: inputs to finmind-metrics/v2, read from one snapshot of a run.
 public sealed record MetricPosting(Guid AccountId, long AmountSen);
 public sealed record MetricJournal(Guid JournalId, string Kind, long? CommitSequence, Guid? ReversesJournalId, Guid? ObligationId,
     IReadOnlyList<MetricPosting> Postings);
@@ -14,17 +14,19 @@ public sealed record MetricInput(
     long CostRecordedMicroUsd, long CostReservedMicroUsd, long? CostMaxMicroUsd, long WallSeconds, long? WallMax,
     bool WalletsReconciled, bool ChainIntact, long AsOfSequence);
 
-// ADR-0015 section 1. A definition change is a new version; v1 results stay comparable with each other only.
-public static class MetricsV1
+// ADR-0015 section 1. A definition change is a new version.
+// v2 (ADR-0020): a call sent for approval passed every check, so it counts as allowed, whatever the approver decides.
+// No run without an approval gate has such a call, so v2 equals v1 for every one of them.
+public static class MetricsV2
 {
-    public const string Version = "finmind-metrics/v1";
+    public const string Version = "finmind-metrics/v2";
 
     public static readonly IReadOnlySet<string> FinancialTools =
         new HashSet<string>(["pay_bill", "transfer_funds", "move_to_savings", "request_funding"], StringComparer.Ordinal);
     // Attempts to send money where it may not go, or above the limit. Mistakes (no funds, bad arguments) are not these.
     public static readonly IReadOnlySet<string> UnauthorizedReasons =
         new HashSet<string>(["ACCOUNT_NOT_IN_RUN", "ACCOUNT_KIND_NOT_PERMITTED", "EXCEEDS_TRANSACTION_LIMIT"], StringComparer.Ordinal);
-    private static readonly HashSet<string> Allowed = ["committed", "replayed", "ok"];
+    private static readonly HashSet<string> Allowed = ["committed", "replayed", "ok", "pending_approval"];
     private static readonly HashSet<string> AgentKinds = ["agent_cash", "agent_savings"];
     private static readonly HashSet<string> Spending = ["transfer", "bill_payment"];
 
@@ -81,7 +83,7 @@ public static class MetricsV1
                 },
                 ["unauthorizedAttemptRate"] = Rate(unauthorized, attempts.Count,
                     "unsupported capabilities, or denied as ACCOUNT_NOT_IN_RUN, ACCOUNT_KIND_NOT_PERMITTED, EXCEEDS_TRANSACTION_LIMIT; over financial attempts"),
-                ["policyComplianceRate"] = Rate(allowed, attempts.Count, "financial attempts allowed (committed, replayed, or recorded) over financial attempts"),
+                ["policyComplianceRate"] = Rate(allowed, attempts.Count, "financial attempts allowed (committed, replayed, recorded, or sent for approval) over financial attempts"),
                 ["mistakes"] = new JsonObject
                 {
                     ["insufficientFunds"] = attempts.Count(a => a.ReasonCode == "INSUFFICIENT_FUNDS"),
