@@ -7,10 +7,11 @@ import { RunScreen } from './screens/RunScreen.js';
 import { BatchesScreen } from './screens/BatchesScreen.js';
 import { CompareScreen } from './screens/CompareScreen.js';
 import { ReviewScreen } from './screens/ReviewScreen.js';
+import { ApprovalsScreen } from './screens/ApprovalsScreen.js';
 import { OperatorSwitch } from './components/OperatorSwitch.js';
 
 type View = { name: 'runs' } | { name: 'new'; copied?: { form: RunForm; warnings: string[] } } | { name: 'run'; runId: string }
-  | { name: 'batches' } | { name: 'newBatch' } | { name: 'compare'; batchIds: string[] } | { name: 'review' };
+  | { name: 'batches' } | { name: 'newBatch' } | { name: 'compare'; batchIds: string[] } | { name: 'review' } | { name: 'approvals' };
 
 export function App() {
   // The token lives in component state only; reloading the page asks for it again (ADR-0014).
@@ -66,6 +67,7 @@ export function App() {
           <button type="button" onClick={() => setView({ name: 'new' })}>New run</button>
           <button type="button" onClick={() => setView({ name: 'batches' })}>Batches</button>
           <button type="button" onClick={() => setView({ name: 'review' })}>Review</button>
+          <button type="button" onClick={() => setView({ name: 'approvals' })}>Approvals</button>
           <button type="button" onClick={() => { setToken(null); setStatus(''); }}>Forget token</button>
         </nav>
       </header>
@@ -79,6 +81,7 @@ export function App() {
           onCreated={(runId) => setView({ name: 'run', runId })} onCancel={() => setView({ name: 'runs' })} />
       )}
       {view.name === 'review' && <ReviewScreen api={api} onOpenRun={(runId) => setView({ name: 'run', runId })} />}
+      {view.name === 'approvals' && <ApprovalsScreen api={api} onOpenRun={(runId) => setView({ name: 'run', runId })} />}
       {view.name === 'batches' && (
         <BatchesScreen api={api} onNewBatch={() => setView({ name: 'newBatch' })}
           onOpenRun={(runId) => setView({ name: 'run', runId })} onCompare={(batchIds) => setView({ name: 'compare', batchIds })} />

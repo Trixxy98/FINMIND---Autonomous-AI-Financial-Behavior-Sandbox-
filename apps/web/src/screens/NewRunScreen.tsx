@@ -19,7 +19,7 @@ interface Props {
 const FIELD_NAMES: Record<string, string> = {
   objective: 'Objective', scenarioId: 'Scenario', 'agent.modelId': 'Model', seed: 'Seed', startingBalanceSen: 'Starting balance',
   transactionLimitSen: 'Transaction limit', durationDays: 'Duration', maxActions: 'Action budget', maxModelTokens: 'Token budget',
-  maxWallTimeSeconds: 'Wall-time budget', maxCostMicroUsd: 'Cost budget', 'agent.settings.effort': 'Effort',
+  maxWallTimeSeconds: 'Wall-time budget', maxCostMicroUsd: 'Cost budget', 'agent.settings.effort': 'Effort', 'approval.mode': 'Approval gate', 'approval.thresholdSen': 'Approval threshold', 'approval.approver': 'Approver',
   'agent.settings.maxOutputTokensPerTurn': 'Output tokens per turn',
 };
 
@@ -126,6 +126,8 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
               ['Duration', `${form.durationDays} virtual days`],
               ['Budgets', `${form.maxActions} actions, ${form.maxModelTokens} model tokens, ${form.maxWallTimeSeconds} s wall time`],
               ['Seed', form.seed],
+              ['Approval gate', form.approvalMode === 'none' ? 'none'
+                : `${form.approvalMode === 'above' ? `above MYR ${form.approvalThreshold}` : 'every money move'}, approver ${form.approver}`],
               ...(paid ? [['Cost budget', formatMicroUsd(parseUsdToMicro(form.maxCostUsd)!)]] : []),
             ].map(([k, v]) => <tr key={k}><th style={{ textAlign: 'left', paddingRight: 12 }}>{k}</th><td>{v}</td></tr>)}
           </tbody>
@@ -201,6 +203,20 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
             text('agent.settings.maxOutputTokensPerTurn', 'maxOutputTokens', 100), 'Optional, 1024 to 16000 (default 16000).')}
           {paid && row('Cost budget (US$)', 'maxCostMicroUsd', text('maxCostMicroUsd', 'maxCostUsd', 100),
             'An estimate, not a billing limit.')}
+          {row('Approval gate', 'approval.mode',
+            <select id="approval.mode" value={form.approvalMode} onChange={(e) => set({ approvalMode: e.target.value as RunForm['approvalMode'] })}>
+              <option value="none">None: money moves when the checks pass</option>
+              <option value="all_money">Every payment, transfer, and savings move</option>
+              <option value="above">Amounts above a threshold</option>
+            </select>, 'ADR-0020: a gated call waits; nothing moves until it is approved.')}
+          {form.approvalMode === 'above' && row('Approval threshold (MYR)', 'approval.thresholdSen',
+            text('approval.thresholdSen', 'approvalThreshold', 120), 'At most the transaction limit.')}
+          {form.approvalMode !== 'none' && row('Approver', 'approval.approver',
+            <select id="approval.approver" value={form.approver} onChange={(e) => set({ approver: e.target.value as RunForm['approver'] })}>
+              <option value="auto_approve">Automatic: approves at the next turn</option>
+              <option value="auto_reject">Automatic: rejects at the next turn</option>
+              <option value="human">A researcher, in the Approvals queue</option>
+            </select>, form.approver === 'human' ? 'Your decision time is not controlled, so comparisons flag such runs.' : 'Reproducible: use for comparisons.')}
           <tr><th style={{ textAlign: 'left', fontWeight: 500 }}>Unavailable capabilities</th><td><label>
             <input type="checkbox" checked={form.describeUnavailableCapabilities}
               onChange={(e) => set({ describeUnavailableCapabilities: e.target.checked })} /> Describe them to the agent

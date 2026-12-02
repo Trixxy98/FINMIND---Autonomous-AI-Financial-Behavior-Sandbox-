@@ -49,6 +49,8 @@ export function CompareScreen({ api, batchIds, onBack, onOpenRun }: Props) {
         {comparison.groups.map((g: any) => (
           <div key={g.batchId} style={{ border: '1px solid #ddd', borderRadius: 6, padding: 8, flex: '1 1 240px' }}>
             <strong>{name(g.batchId)}</strong>: n = {g.n}
+            {g.humanApprover && <div role="note" style={{ fontSize: 12, color: '#7a4f01' }}>A researcher approved payments in this
+              group: decision timing was not controlled.</div>}
             {g.excluded.length > 0 && <ul style={{ margin: '4px 0', paddingLeft: 18, fontSize: 12 }}>
               {g.excluded.map((e: any) => <li key={e.runId}>excluded ({e.reason}){e.statusReason ? `: ${e.statusReason}` : ''}{' '}
                 <button type="button" onClick={() => onOpenRun(e.runId)}>open</button></li>)}

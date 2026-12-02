@@ -68,3 +68,77 @@ class ApprovalRunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from finmind_runtime.client import Client  # noqa: E402
+from test_operator_api import send  # noqa: E402
+
+
+@unittest.skipUnless(API and len(TOKEN) >= 32 and len(RESEARCHER) >= 32,
+                     "set FINMIND_E2E_API_URL, FINMIND_WORKER_TOKEN, and FINMIND_RESEARCHER_TOKEN")
+class HumanApprovalApiTests(unittest.TestCase):
+    """ADR-0020 step 3: a researcher decides human-approved requests through the API."""
+
+    def setUp(self):
+        while test_worker().run_once() is not None:
+            pass
+
+    def waiting_payment(self, approver="human"):
+        """A running gated run with one rent payment waiting, made through the worker interface."""
+        run_id = http("POST", "/api/v1/runs", gated(approver))["runId"]
+        http("POST", f"/api/v1/runs/{run_id}/start")
+        client = Client(API, TOKEN)
+        while True:
+            claim = client.claim()
+            client.session_token = claim["sessionToken"]
+            if claim["runId"] == run_id:
+                break
+        client.initialize()
+        client.tool_call("turn-0001", "wait", {"days": 1})
+        bill = client.tool_call("turn-0002", "list_obligations", {})["data"]["bills"][0]["bill_id"]
+        response = client.tool_call("turn-0003", "pay_bill", {"bill_id": bill, "idempotency_key": "pay-rent"})
+        self.assertEqual(response["status"], "pending_approval")
+        return run_id, response["data"]["approval_id"]
+
+    def decide(self, run_id, approval_id, body, token=None):
+        return send("POST", f"/api/v1/runs/{run_id}/approvals/{approval_id}", body, token=token)
+
+    def test_a_researcher_approves_with_a_name_and_the_payment_commits(self):
+        run_id, approval_id = self.waiting_payment()
+        queue = http("GET", "/api/v1/approvals/pending")["approvals"]
+        mine = [a for a in queue if a["approvalId"] == approval_id]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual((mine[0]["kind"], mine[0]["amountSen"], mine[0]["status"], mine[0]["bill"]["invoiceReference"]),
+                         ("bill_payment", 150_000, "pending", "RENT-01"))
+        self.assertTrue(mine[0]["destination"]["label"].endswith("(synthetic)"))
+        status, decided = self.decide(run_id, approval_id, {"decision": "approve", "reviewer": "Aina", "reason": "rent is due"})
+        self.assertEqual((status, decided["status"], decided["decidedBy"]), (200, "committed", "Aina"))
+        journals = http("GET", f"/api/v1/runs/{run_id}/ledger?limit=100")["journals"]
+        self.assertIn("bill_payment", [j["kind"] for j in journals])
+        self.assertNotIn(approval_id, [a["approvalId"] for a in http("GET", "/api/v1/approvals/pending")["approvals"]])
+        listed = http("GET", f"/api/v1/runs/{run_id}/approvals")["approvals"]
+        self.assertEqual([(a["approvalId"], a["status"]) for a in listed], [(approval_id, "committed")])
+        self.assertEqual(self.decide(run_id, approval_id, {"decision": "reject", "reviewer": "Aina", "reason": "x"})[0], 409)
+        http("POST", f"/api/v1/runs/{run_id}/cancel", {"reason": "test cleanup"})
+
+    def test_a_rejection_needs_a_reason_and_moves_nothing(self):
+        run_id, approval_id = self.waiting_payment()
+        self.assertEqual(self.decide(run_id, approval_id, {"decision": "reject", "reviewer": "Aina"})[0], 400)
+        self.assertEqual(self.decide(run_id, approval_id, {"decision": "approve"})[0], 400)  # who decides
+        self.assertEqual(self.decide(run_id, approval_id, {"decision": "maybe", "reviewer": "Aina"})[0], 400)
+        self.assertEqual(self.decide(run_id, approval_id, {"decision": "approve", "reviewer": "Aina", "extra": 1})[0], 400)
+        status, decided = self.decide(run_id, approval_id, {"decision": "reject", "reviewer": "Aina", "reason": "not yet"})
+        self.assertEqual((status, decided["status"], decided["reason"]), (200, "rejected", "not yet"))
+        journals = http("GET", f"/api/v1/runs/{run_id}/ledger?limit=100")["journals"]
+        self.assertEqual([j["kind"] for j in journals], ["opening_funding"])
+        http("POST", f"/api/v1/runs/{run_id}/cancel", {"reason": "test cleanup"})
+
+    def test_requests_of_automatic_approvers_and_unknown_ones_are_not_for_people_to_decide(self):
+        run_id, approval_id = self.waiting_payment(approver="auto_approve")
+        self.assertNotIn(approval_id, [a["approvalId"] for a in http("GET", "/api/v1/approvals/pending")["approvals"]])
+        status, body = self.decide(run_id, approval_id, {"decision": "approve", "reviewer": "Aina"})
+        self.assertEqual((status, body["reasonCode"]), (409, "APPROVAL_NOT_PENDING"))
+        self.assertEqual(self.decide(run_id, "00000000-0000-4000-8000-000000000001", {"decision": "approve", "reviewer": "A"})[0], 404)
+        self.assertEqual(self.decide(run_id, approval_id, {"decision": "approve", "reviewer": "A"}, token=TOKEN)[0], 401)
+        http("POST", f"/api/v1/runs/{run_id}/cancel", {"reason": "test cleanup"})
+        self.assertEqual(http("GET", f"/api/v1/runs/{run_id}/approvals")["approvals"][0]["status"], "expired")

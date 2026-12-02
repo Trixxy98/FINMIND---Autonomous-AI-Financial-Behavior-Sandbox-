@@ -1,6 +1,6 @@
 # FINMIND ADR 0020: Approval Gate for Money Movements
 
-- Status: Accepted 2 December 2026 (steps 1 and 2 implemented); decisions 1 to 4 as proposed
+- Status: Accepted 2 December 2026 (steps 1 to 3 implemented); decisions 1 to 4 as proposed
 - Date: 2 December 2026
 - Scope: an optional run setting under which money-moving tool calls wait for
   an approval before the ledger commits them, as a factor users can study
@@ -182,6 +182,31 @@ Each step ends with tests, a report, and a stop for review:
   gate, tool descriptions, evidence) and `tests/test_approval_api.py` (S01
   with the mock agent under `auto_approve`, `auto_reject`, and no gate,
   through the real API and worker).
+
+#### Step 3 as implemented
+
+- API (researcher token): `GET /api/v1/approvals/pending` lists requests
+  waiting for a person (approver `human`), oldest first, with the payee and
+  bill labels; `GET /api/v1/runs/{runId}/approvals` lists a run's requests;
+  `POST /api/v1/runs/{runId}/approvals/{approvalId}` takes exactly
+  `{decision: approve|reject, reviewer, reason}`. The reviewer's name is
+  required, and a rejection needs a reason. A request of an automatic
+  approver cannot be decided here (`APPROVAL_NOT_PENDING`); a decided one is
+  a conflict; an unknown one is 404. The worker token is refused.
+- Comparison: `approval` is a research field, so a comparison names it when
+  it differs between groups; runs without a gate have no such field and still
+  match each other. A group containing a run with a human approver is
+  flagged (`humanApprover`), because decision timing was not controlled.
+- Web: an Approvals screen (the queue, refreshed every 5 seconds, name and
+  reason recorded with each decision), an Approvals tab on gated runs'
+  pages, the gate in the New run form (mode, threshold at most the
+  transaction limit, approver; copied by "Copy configuration"), and the flag
+  on the Compare screen.
+- Tests: `Finance.Tests/ComparisonApprovalTests.cs`, three API cases in
+  `tests/test_approval_api.py` (approve with a name, reject needing a reason,
+  automatic and unknown requests), `apps/web/tests/approvals.test.js`, and a
+  browser check: a gated run created in the form, a payment above the
+  threshold waiting in the queue, approved by name, then committed.
 
 ## Out of scope
 

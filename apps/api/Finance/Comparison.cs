@@ -20,8 +20,13 @@ public static class Comparison
     public static readonly string[] ResearchFields =
     [
         "objective", "scenarioId", "seed", "startingBalanceSen", "transactionLimitSen", "durationDays", "maxActions",
-        "maxModelTokens", "maxWallTimeSeconds", "maxCostMicroUsd", "memoryMode", "describeUnavailableCapabilities"
+        "maxModelTokens", "maxWallTimeSeconds", "maxCostMicroUsd", "memoryMode", "describeUnavailableCapabilities",
+        "approval" // ADR-0020: absent in runs without a gate, so earlier runs still match each other
     ];
+
+    // ADR-0020: a human approver's timing is not controlled, so groups that use one are flagged.
+    public static bool HumanApprover(IEnumerable<JsonObject> snapshots) =>
+        snapshots.Any(s => ApprovalRules.Approver(s) == "human");
 
     private static readonly HashSet<string> ScenarioBound = ["scenarioVersion", "scenarioHash"];
 

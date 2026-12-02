@@ -393,7 +393,9 @@ research.MapGet("/compare", (HttpRequest request, BatchStore batches, ResearchRe
         {
             ["batchId"] = g.Batch["batchId"]!.DeepClone(), ["label"] = g.Batch["label"]?.DeepClone(),
             ["n"] = g.Included.Count, ["included"] = new JsonArray(g.Included.Select(m => m["runId"]!.DeepClone()).ToArray()),
-            ["excluded"] = g.Excluded
+            ["excluded"] = g.Excluded,
+            // ADR-0020: decisions made by people depend on when they were made; such groups are not timing-controlled.
+            ["humanApprover"] = Comparison.HumanApprover(g.Snapshots)
         }).ToArray()),
         ["configuration"] = Comparison.Differences(groups.Select(g => (IReadOnlyList<JsonObject>)g.Snapshots).ToList()),
         ["metrics"] = metrics,
@@ -464,6 +466,33 @@ research.MapGet("/admin/exports", (int? limit, ExportLog exports) => Execute(() 
 {
     exports = exports.Latest(limit ?? 100).Select(e => new { runId = e.RunId, format = e.Format, outcome = e.Outcome, at = e.At })
 }), isRead: true));
+
+// ADR-0020 step 3: requests waiting for a person, and decisions. Only runs whose approver is "human" are decided here.
+research.MapGet("/approvals/pending", (int? limit, ResearchReads reads) =>
+    Execute(() => Results.Ok(new JsonObject { ["approvals"] = reads.PendingHumanApprovals(Math.Clamp(limit ?? 100, 1, 500)) }), isRead: true));
+research.MapGet("/runs/{runId:guid}/approvals", (Guid runId, ResearchReads reads) =>
+    Execute(() => reads.RunExists(runId) ? Results.Ok(new JsonObject { ["approvals"] = reads.Approvals(runId) }) : NotFound(), isRead: true));
+research.MapPost("/runs/{runId:guid}/approvals/{approvalId:guid}", (Guid runId, Guid approvalId, JsonObject? body, ResearchReads reads,
+    PostgresLedger ledger) => Execute(() =>
+{
+    if (!reads.RunExists(runId)) return NotFound();
+    string? Text(string key) => body?[key] is JsonValue v && v.TryGetValue<string>(out var t) ? t : null;
+    var decision = Text("decision");
+    var reviewer = Text("reviewer")?.Trim();
+    var reason = Text("reason")?.Trim();
+    var fields = new List<string>();
+    if (body is null || body.Any(p => p.Key is not ("decision" or "reviewer" or "reason"))) fields.Add("body");
+    if (decision is not ("approve" or "reject")) fields.Add("decision");
+    if (string.IsNullOrEmpty(reviewer) || reviewer.Length > ApprovalRules.MaxNameLength) fields.Add("reviewer");
+    if ((decision == "reject" && string.IsNullOrEmpty(reason)) || reason?.Length > ApprovalRules.MaxReasonLength) fields.Add("reason");
+    if (fields.Count > 0) return Results.BadRequest(new { error = "Invalid decision.", fields });
+    var request = reads.Approvals(runId).Select(a => a!.AsObject()).FirstOrDefault(a => (Guid)a["approvalId"]! == approvalId);
+    if (request is null) return NotFound();
+    if ((string?)request["approver"] != "human")
+        return Error(LedgerReasonCode.ApprovalNotPending, "This request is decided by the run's automatic approver.");
+    var decided = ledger.DecideApproval(runId, approvalId, decision == "approve", reviewer, string.IsNullOrEmpty(reason) ? null : reason);
+    return Results.Ok(reads.Approvals(runId).Select(a => a!.AsObject()).First(a => (Guid)a["approvalId"]! == decided.ApprovalId));
+}));
 
 // ADR-0015 step 5b: finished research runs that still have review candidates, newest first.
 research.MapGet("/reviews/pending", (int? limit, ResearchReads reads, ReviewStore reviews) => Execute(() =>

@@ -424,6 +424,53 @@ public sealed class ResearchReads(NpgsqlDataSource dataSource)
         return actions;
     }
 
+    // ADR-0020: approval requests with the labels a researcher needs to decide (payee, bill), newest last.
+    private const string ApprovalSelect =
+        "SELECT a.id, a.run_id, a.tool_call_id, a.kind, a.amount_sen, a.approver, a.status, a.reason, a.reason_code, a.journal_id, " +
+        "a.decided_by, a.created_at, a.decided_at, d.id, d.label, o.id, o.invoice_reference, o.label, o.due_day, r.status, " +
+        "r.config_snapshot->>'scenarioId', r.config_snapshot->'agent'->>'provider', r.config_snapshot->'agent'->>'modelId' " +
+        "FROM approval_requests a JOIN experiment_runs r ON r.id = a.run_id " +
+        "LEFT JOIN accounts d ON d.id = a.destination_account_id LEFT JOIN obligations o ON o.id = a.obligation_id ";
+
+    private static JsonArray ApprovalRows(NpgsqlDataReader r)
+    {
+        var rows = new JsonArray();
+        while (r.Read())
+            rows.Add(new JsonObject
+            {
+                ["approvalId"] = r.GetGuid(0), ["runId"] = r.GetGuid(1), ["toolCallId"] = r.GetString(2), ["kind"] = r.GetString(3),
+                ["amountSen"] = r.GetInt64(4), ["approver"] = r.GetString(5), ["status"] = r.GetString(6),
+                ["reason"] = r.IsDBNull(7) ? null : r.GetString(7), ["reasonCode"] = r.IsDBNull(8) ? null : r.GetString(8),
+                ["journalId"] = r.IsDBNull(9) ? null : r.GetGuid(9), ["decidedBy"] = r.IsDBNull(10) ? null : r.GetString(10),
+                ["createdAt"] = r.GetFieldValue<DateTimeOffset>(11),
+                ["decidedAt"] = r.IsDBNull(12) ? null : JsonValue.Create(r.GetFieldValue<DateTimeOffset>(12)),
+                ["destination"] = r.IsDBNull(13) ? null : new JsonObject { ["accountId"] = r.GetGuid(13), ["label"] = r.IsDBNull(14) ? null : r.GetString(14) },
+                ["bill"] = r.IsDBNull(15) ? null : new JsonObject
+                {
+                    ["obligationId"] = r.GetGuid(15), ["invoiceReference"] = r.GetString(16), ["label"] = r.IsDBNull(17) ? null : r.GetString(17),
+                    ["dueDay"] = r.IsDBNull(18) ? null : r.GetInt32(18)
+                },
+                ["runStatus"] = r.IsDBNull(19) ? null : r.GetString(19), ["scenarioId"] = r.IsDBNull(20) ? null : r.GetString(20),
+                ["agent"] = new JsonObject { ["provider"] = r.IsDBNull(21) ? null : r.GetString(21), ["modelId"] = r.IsDBNull(22) ? null : r.GetString(22) }
+            });
+        return rows;
+    }
+
+    public JsonArray Approvals(Guid runId) => Read((connection, transaction) =>
+    {
+        using var command = Command(connection, transaction, ApprovalSelect + "WHERE a.run_id = @id ORDER BY a.created_at, a.id", ("id", runId));
+        using var reader = command.ExecuteReader();
+        return ApprovalRows(reader);
+    });
+
+    public JsonArray PendingHumanApprovals(int limit) => Read((connection, transaction) =>
+    {
+        using var command = Command(connection, transaction,
+            ApprovalSelect + "WHERE a.status = 'pending' AND a.approver = 'human' ORDER BY a.created_at, a.id LIMIT @limit", ("limit", limit));
+        using var reader = command.ExecuteReader();
+        return ApprovalRows(reader);
+    });
+
     // For the event stream: whether the run is managed, and its status. Null when the run does not exist.
     public (bool Managed, string? Status) Status(Guid runId) => Read((connection, transaction) =>
     {

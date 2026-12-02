@@ -63,6 +63,11 @@ export function createApi({ token, fetchImpl = (url, init) => fetch(url, init), 
     resumeAll: (reason: string) => request<any>('POST', '/admin/resume', { reason }),
     metrics: (runId: string) => request<any>('GET', `/runs/${id(runId)}/metrics`),
     outcomes: (runId: string) => request<any>('GET', `/runs/${id(runId)}/outcomes`),
+    // ADR-0020: requests waiting for a person, a run's requests, and a decision.
+    pendingApprovals: () => request<any>('GET', '/approvals/pending'),
+    runApprovals: (runId: string) => request<any>('GET', `/runs/${id(runId)}/approvals`),
+    decideApproval: (runId: string, approvalId: string, decision: { decision: 'approve' | 'reject'; reviewer: string; reason?: string }) =>
+      request<any>('POST', `/runs/${id(runId)}/approvals/${id(approvalId)}`, decision),
     classifications: (runId: string) => request<any>('GET', `/runs/${id(runId)}/classifications`),
     review: (runId: string, key: string, label: string, note?: string) =>
       request<any>('POST', `/runs/${id(runId)}/reviews`, note ? { key, label, note } : { key, label }),

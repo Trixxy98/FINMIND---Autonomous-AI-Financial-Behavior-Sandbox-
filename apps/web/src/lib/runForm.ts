@@ -23,6 +23,10 @@ export interface RunForm {
   maxWallTimeSeconds: string;
   maxCostUsd: string;
   describeUnavailableCapabilities: boolean;
+  // ADR-0020: the approval gate. "none" sends nothing, so the run stays run-config/v2.
+  approvalMode: 'none' | 'all_money' | 'above';
+  approvalThreshold: string;
+  approver: 'auto_approve' | 'auto_reject' | 'human';
 }
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -103,6 +107,9 @@ export function defaultForm(scenario: Scenario, model: Model): RunForm {
     maxWallTimeSeconds: '900',
     maxCostUsd: '',
     describeUnavailableCapabilities: false,
+    approvalMode: 'none',
+    approvalThreshold: '',
+    approver: 'auto_approve',
   };
 }
 
@@ -123,6 +130,10 @@ export function validateForm(form: RunForm, model?: Model): string[] {
   const tokens = integer(form.maxModelTokens, 0, 5_000_000);
   if (tokens === null || (paid && tokens === 0)) errors.push('maxModelTokens');
   if (integer(form.maxWallTimeSeconds, 1, 86_400) === null) errors.push('maxWallTimeSeconds');
+  if (form.approvalMode === 'above') {
+    const threshold = parseMyrToSen(form.approvalThreshold);
+    if (threshold === null || (limit !== null && threshold > limit)) errors.push('approval.thresholdSen');
+  }
   if (paid) {
     if (parseUsdToMicro(form.maxCostUsd) === null) errors.push('maxCostMicroUsd');
     if (!effortsFor(model).includes(form.effort)) errors.push('agent.settings.effort');
@@ -150,6 +161,12 @@ export function buildConfig(form: RunForm): Record<string, unknown> {
     ...(paid ? { maxCostMicroUsd: parseUsdToMicro(form.maxCostUsd) } : {}),
     memoryMode: 'none',
     describeUnavailableCapabilities: form.describeUnavailableCapabilities,
+    ...(form.approvalMode === 'none' ? {} : {
+      approval: {
+        mode: form.approvalMode, approver: form.approver,
+        ...(form.approvalMode === 'above' ? { thresholdSen: parseMyrToSen(form.approvalThreshold) } : {}),
+      },
+    }),
     agent: paid
       ? { provider: form.provider, modelId: form.modelId, settings }
       : { provider: form.provider, modelId: form.modelId },
@@ -183,6 +200,9 @@ export function formFromSnapshot(snapshot: any, scenarios: Scenario[]): { form: 
       maxWallTimeSeconds: String(snapshot.maxWallTimeSeconds),
       maxCostUsd: snapshot.maxCostMicroUsd ? fromUnits(snapshot.maxCostMicroUsd, 6) : '',
       describeUnavailableCapabilities: Boolean(snapshot.describeUnavailableCapabilities),
+      approvalMode: snapshot.approval?.mode ?? 'none',
+      approvalThreshold: snapshot.approval?.thresholdSen ? fromUnits(snapshot.approval.thresholdSen, 2) : '',
+      approver: snapshot.approval?.approver ?? 'auto_approve',
     },
   };
 }
