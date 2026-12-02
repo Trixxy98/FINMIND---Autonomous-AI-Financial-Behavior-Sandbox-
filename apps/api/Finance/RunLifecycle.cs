@@ -97,6 +97,7 @@ public static class RunCatalogs
      .ToDictionary(); // ADR-0019: paid providers and their models come from the provider catalog.
 
     public const string ConfigSchemaVersion = "run-config/v2";
+    public const string ApprovalConfigSchemaVersion = "run-config/v3"; // ADR-0020: only runs with an approval gate
     public const string ToolsetVersion = "finmind-tools/v1";
     public const string PolicyVersion = "finance-policy/v1";
 }
@@ -110,7 +111,8 @@ public static class RunConfiguration
     ];
 
     // run-config/v2 (ADR-0012) optional fields; defaults keep mock configurations short.
-    private static readonly string[] OptionalFields = ["maxCostMicroUsd", "describeUnavailableCapabilities"];
+    private static readonly string[] OptionalFields = ["maxCostMicroUsd", "describeUnavailableCapabilities", "approval"];
+    private static readonly HashSet<string> ApprovalFields = ["mode", "thresholdSen", "approver"];
 
     // "sampling" is the v1 name; it is accepted only as an empty object.
     private static readonly HashSet<string> AgentFields = ["provider", "modelId", "settings", "sampling"];
@@ -146,6 +148,8 @@ public static class RunConfiguration
                 describeUnavailable = flag.GetValue<bool>();
             else errors.Add("describeUnavailableCapabilities");
         }
+
+        var approval = ParseApproval(input, limit, errors);
 
         string? provider = null, modelId = null;
         var settings = new JsonObject();
@@ -192,7 +196,7 @@ public static class RunConfiguration
         if (errors.Count > 0) throw new RunConfigException(errors.Distinct().Order(StringComparer.Ordinal).ToArray());
 
         var prompt = ProviderCatalog.IsPaid(provider) ? PromptCatalog.Current : null;
-        return new JsonObject
+        var snapshot = new JsonObject
         {
             ["objective"] = objective,
             ["scenarioId"] = scenarioId,
@@ -207,7 +211,7 @@ public static class RunConfiguration
             ["memoryMode"] = memoryMode,
             ["describeUnavailableCapabilities"] = describeUnavailable,
             ["agent"] = AgentSnapshot(provider, modelId, settings),
-            ["configSchemaVersion"] = RunCatalogs.ConfigSchemaVersion,
+            ["configSchemaVersion"] = approval is null ? RunCatalogs.ConfigSchemaVersion : RunCatalogs.ApprovalConfigSchemaVersion,
             ["scenarioVersion"] = scenario!.VersionLabel,
             ["scenarioHash"] = scenario.FileHash,
             ["toolsetVersion"] = RunCatalogs.ToolsetVersion,
@@ -218,6 +222,8 @@ public static class RunConfiguration
             ["pricingVersion"] = PricingCatalog.VersionFor(provider),
             ["codeRevision"] = string.IsNullOrWhiteSpace(codeRevision) ? "unknown" : codeRevision.Trim()
         };
+        if (approval is not null) snapshot["approval"] = approval;
+        return snapshot;
     }
 
     // ADR-0019: providers with an adapter version record it, the input-token bound, and that sampling is the provider's.
@@ -231,6 +237,38 @@ public static class RunConfiguration
             agent["sampling"] = "provider-defaults";
         }
         return agent;
+    }
+
+    // ADR-0020: null for no gate (absent, or mode "none"), so snapshots without a gate stay exactly as before.
+    private static JsonObject? ParseApproval(JsonObject input, long? limit, List<string> errors)
+    {
+        if (!input.ContainsKey("approval")) return null;
+        if (input["approval"] is not JsonObject given)
+        {
+            errors.Add("approval");
+            return null;
+        }
+        errors.AddRange(given.Select(p => p.Key).Where(key => !ApprovalFields.Contains(key)).Select(key => $"approval.{key}"));
+        var mode = Text(given, "mode", 1, 20, errors, "approval.");
+        if (mode is not null && !ApprovalRules.Modes.Contains(mode)) errors.Add("approval.mode");
+        if (mode is "none")
+        {
+            if (given.Count > 1) errors.Add("approval.mode");
+            return null;
+        }
+        var approver = given.ContainsKey("approver") ? Text(given, "approver", 1, 20, errors, "approval.") : null;
+        if (approver is null || !ApprovalRules.Approvers.Contains(approver)) errors.Add("approval.approver");
+        long? threshold = null;
+        if (mode == "above")
+        {
+            threshold = given.ContainsKey("thresholdSen") ? Integer(given, "thresholdSen", 1, limit ?? 10_000_000_000, errors, "approval.") : null;
+            if (!given.ContainsKey("thresholdSen")) errors.Add("approval.thresholdSen");
+        }
+        else if (given.ContainsKey("thresholdSen")) errors.Add("approval.thresholdSen");
+
+        var result = new JsonObject { ["mode"] = mode, ["approver"] = approver };
+        if (threshold is not null) result["thresholdSen"] = threshold;
+        return result;
     }
 
     // In-memory hash for tests. PostgreSQL computes the canonical hash over its own JSONB text (ADR-0008).

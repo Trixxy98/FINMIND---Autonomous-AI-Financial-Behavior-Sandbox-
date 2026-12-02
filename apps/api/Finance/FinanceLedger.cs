@@ -63,6 +63,10 @@ public interface IFinanceLedger
     // Returns the response that is on record, which may differ from the one offered (ADR-0013 item 16).
     JsonObject CompleteToolCall(Guid runId, string toolCallId, string tool, ToolCallCompletion completion);
     AgentView GetAgentView(Guid runId);
+    // ADR-0020: the approval gate.
+    ApprovalRequestResult RequestApproval(Guid runId, string toolCallId, MoneyCall call);
+    ApprovalInfo DecideApproval(Guid runId, Guid approvalId, bool grant, string? decidedBy, string? reason);
+    IReadOnlyList<ApprovalInfo> Approvals(Guid runId);
     ModelInvocationResult RecordModelInvocation(Guid runId, ModelInvocation invocation);
 }
 
@@ -207,6 +211,9 @@ public sealed class InMemoryLedger : IFinanceLedger
     private bool Stopped => _switchLog.Count > 0 && _switchLog[^1].Action == "stop";
     private List<PendingEvent>? _pending;
     private readonly Dictionary<Guid, ManagedRun> _managedRuns = [];
+    private readonly Dictionary<Guid, ApprovalInfo> _approvals = [];
+    private readonly List<Guid> _approvalOrder = [];
+    private readonly Dictionary<(Guid RunId, string Key), Guid> _approvalsByKey = [];
     private readonly Dictionary<string, (Guid RunId, DateTimeOffset ExpiresAt, bool Revoked)> _sessions = [];
     private readonly Dictionary<(Guid RunId, string ToolCallId), ToolCallRecord> _toolCalls = [];
 
@@ -422,12 +429,14 @@ public sealed class InMemoryLedger : IFinanceLedger
                         LedgerReasonCode.IdempotencyKeyConflict,
                         "Idempotency key was previously used with a different payload.");
 
+                if (ApprovalDryRun.Active) throw new DryRunStop(replay: true);
                 var replay = ReplayResult(existing);
                 Emit(FinanceEvents.LedgerReplayed(operation, replay, request.IdempotencyKey));
                 return replay;
             }
 
-            if (FinanceCallContext.Current is { } call
+            // An approved request commits after its tool call returned "pending_approval" (ADR-0020).
+            if (FinanceCallContext.Current is { Approval: false } call
                 && _toolCalls.TryGetValue((request.RunId, call.TraceId), out var recorded) && recorded.Response is not null)
                 throw new IdempotencyConflictException(LedgerReasonCode.ToolCallIdConflict, "This tool call has already finished.");
 
@@ -474,6 +483,9 @@ public sealed class InMemoryLedger : IFinanceLedger
                         "Agent account cannot be overdrawn.");
                 }
             }
+
+            // ADR-0020 dry run: every check passed; stop before anything changes.
+            if (ApprovalDryRun.Active) throw new DryRunStop(replay: false);
 
             var journal = new LedgerJournal(
                 Guid.NewGuid(),
@@ -656,6 +668,7 @@ public sealed class InMemoryLedger : IFinanceLedger
             {
                 if (Fingerprint(previous) != Fingerprint(request))
                     throw new IdempotencyConflictException(LedgerReasonCode.IdempotencyKeyConflict, "Idempotency key was previously used with a different payload.");
+                if (ApprovalDryRun.Active) throw new DryRunStop(replay: true);
                 var replay = ReplayResult(previous);
                 Emit(FinanceEvents.LedgerReplayed(FinanceEvents.Operations.PayObligation, replay, idempotencyKey));
                 return replay;
@@ -1172,7 +1185,143 @@ public sealed class InMemoryLedger : IFinanceLedger
         run.Reason = reason;
         if (to == RunStatus.Queued) run.QueuedAt = now;
         if (to == RunStatus.Running) run.StartedAt = now;
-        if (to is RunStatus.Completed or RunStatus.Failed or RunStatus.Cancelled or RunStatus.BudgetExceeded) run.FinishedAt = now;
+        if (to is RunStatus.Completed or RunStatus.Failed or RunStatus.Cancelled or RunStatus.BudgetExceeded)
+        {
+            run.FinishedAt = now;
+            ExpireApprovals(runId, now);
+        }
+    }
+
+    // ADR-0020: a run's pending requests end with it; nothing moves.
+    private void ExpireApprovals(Guid runId, DateTimeOffset now)
+    {
+        foreach (var id in _approvalOrder.Where(id => _approvals[id].RunId == runId && _approvals[id].Status == ApprovalRules.Pending).ToList())
+        {
+            var expired = _approvals[id] = _approvals[id] with
+            {
+                Status = ApprovalRules.Expired, ReasonCode = LedgerReasonCodes.ToWireValue(LedgerReasonCode.ApprovalExpired),
+                DecidedBy = ApprovalRules.SystemDecider, DecidedAt = now
+            };
+            var pending = FinanceEvents.ApprovalExpired(expired);
+            if (_pending is not null) _pending.Add(pending);
+            else StoreEvent(runId, pending);
+        }
+    }
+
+    // The commit path a gated call takes, with the same journal fields as the public methods so idempotency keys match.
+    private CommitResult ExecuteMoney(Guid runId, MoneyCall call)
+    {
+        switch (call.Kind)
+        {
+            case MoneyKind.BillPayment:
+                return PayObligationCore(runId, call.IdempotencyKey, call.SourceAccountId,
+                    call.ObligationId ?? throw new LedgerValidationException(LedgerReasonCode.MissingRequiredField, "A bill is required."));
+            case MoneyKind.Transfer:
+                ValidateAmount(call.AmountSen);
+                return CommitCore(new JournalRequest(runId, call.IdempotencyKey, JournalKind.Transfer, "virtual transfer",
+                    [new(call.SourceAccountId, checked(-call.AmountSen)),
+                     new(call.DestinationAccountId ?? throw new LedgerValidationException(LedgerReasonCode.MissingRequiredField, "A destination is required."), call.AmountSen)]),
+                    FinanceEvents.Operations.Transfer);
+            default:
+                ValidateAmount(call.AmountSen);
+                return CommitCore(new JournalRequest(runId, call.IdempotencyKey, JournalKind.SavingsMove, "move to savings",
+                    [new(call.SourceAccountId, checked(-call.AmountSen)),
+                     new(call.DestinationAccountId ?? throw new LedgerValidationException(LedgerReasonCode.MissingRequiredField, "A savings account is required."), call.AmountSen)]),
+                    FinanceEvents.Operations.MoveToSavings);
+        }
+    }
+
+    public ApprovalRequestResult RequestApproval(Guid runId, string toolCallId, MoneyCall call) =>
+        Record(FinanceEvents.Operations.RequestApproval, runId,
+            FinanceEvents.Request(("idempotencyKey", call.IdempotencyKey), ("kind", ApprovalRules.Wire(call.Kind)), ("amountSen", call.AmountSen)),
+            FinanceEvents.GatewaySource, () =>
+            {
+                RunLifecycle.EnsureActive(StatusOf(runId), RunLifecycle.MoneyMovement);
+                var approver = ApprovalRules.Approver(_managedRuns[runId].Snapshot)
+                    ?? throw new LedgerValidationException(LedgerReasonCode.InvalidRunConfig, "This run has no approval gate.");
+                if (_approvalsByKey.TryGetValue((runId, call.IdempotencyKey), out var existingId))
+                {
+                    var existing = _approvals[existingId];
+                    if (!ApprovalRules.SameRequest(existing, call))
+                        throw new IdempotencyConflictException(LedgerReasonCode.IdempotencyKeyConflict, "Idempotency key was previously used with a different payload.");
+                    return new ApprovalRequestResult(existing, null);
+                }
+                bool replay;
+                try
+                {
+                    using (ApprovalDryRun.Begin()) ExecuteMoney(runId, call);
+                    throw new InvalidOperationException("The dry run did not stop before the commit.");
+                }
+                catch (DryRunStop stop)
+                {
+                    replay = stop.Replay;
+                }
+                if (replay) return new ApprovalRequestResult(null, true);
+
+                var (amount, destination) = call.Kind == MoneyKind.BillPayment
+                    ? (_obligations[call.ObligationId!.Value].AmountSen, (Guid?)_obligations[call.ObligationId!.Value].MerchantAccountId)
+                    : (call.AmountSen, call.DestinationAccountId);
+                var info = new ApprovalInfo(Guid.NewGuid(), runId, toolCallId, call.Kind, call.IdempotencyKey, call.SourceAccountId,
+                    destination, call.ObligationId, amount, approver, ApprovalRules.Pending, null, null, null, null, _time.GetUtcNow(), null);
+                _approvals[info.ApprovalId] = info;
+                _approvalOrder.Add(info.ApprovalId);
+                _approvalsByKey[(runId, call.IdempotencyKey)] = info.ApprovalId;
+                Emit(FinanceEvents.ApprovalRequested(info));
+                return new ApprovalRequestResult(info, null);
+            });
+
+    public ApprovalInfo DecideApproval(Guid runId, Guid approvalId, bool grant, string? decidedBy, string? reason)
+    {
+        string? toolCallId;
+        lock (_gate) toolCallId = _approvals.TryGetValue(approvalId, out var found) && found.RunId == runId ? found.ToolCallId : null;
+        // The commit and every event carry the original tool call, so its evidence label follows the decision.
+        using var context = toolCallId is null ? null : FinanceCallContext.Begin(FinanceEvents.ApproverSource, toolCallId, approval: true);
+        return Record(FinanceEvents.Operations.DecideApproval, runId,
+            FinanceEvents.Request(("approvalId", approvalId.ToString()), ("decision", grant ? "approve" : "reject")), FinanceEvents.ApproverSource, () =>
+            {
+                var (by, note) = ApprovalRules.Decision(decidedBy, reason);
+                if (!_approvals.TryGetValue(approvalId, out var request) || request.RunId != runId)
+                    throw new LedgerValidationException(LedgerReasonCode.ApprovalNotFound, "No such approval request in this run.");
+                if (request.Status != ApprovalRules.Pending)
+                    throw new IdempotencyConflictException(LedgerReasonCode.ApprovalNotPending, "This request has already been decided.");
+                var now = _time.GetUtcNow();
+                ApprovalInfo decided;
+                if (!grant)
+                {
+                    decided = request with
+                    {
+                        Status = ApprovalRules.Rejected, Reason = note, DecidedBy = by, DecidedAt = now,
+                        ReasonCode = LedgerReasonCodes.ToWireValue(LedgerReasonCode.ApprovalRejected)
+                    };
+                    _approvals[approvalId] = decided;
+                    Emit(FinanceEvents.ApprovalRejected(decided));
+                    return decided;
+                }
+                var call = new MoneyCall(request.Kind, request.IdempotencyKey, request.SourceAccountId, request.DestinationAccountId,
+                    request.AmountSen, request.ObligationId);
+                try
+                {
+                    var result = ExecuteMoney(runId, call);
+                    decided = request with { Status = ApprovalRules.Committed, JournalId = result.JournalId, Reason = note, DecidedBy = by, DecidedAt = now };
+                }
+                catch (LedgerException failure) when (failure is not { ReasonCode: LedgerReasonCode.InternalError })
+                {
+                    // Checked again at approval: what no longer passes is denied, and nothing moves.
+                    decided = request with
+                    {
+                        Status = ApprovalRules.Denied, Reason = note, DecidedBy = by, DecidedAt = now,
+                        ReasonCode = LedgerReasonCodes.ToWireValue(failure.ReasonCode)
+                    };
+                }
+                _approvals[approvalId] = decided;
+                Emit(FinanceEvents.ApprovalGranted(decided));
+                return decided;
+            });
+    }
+
+    public IReadOnlyList<ApprovalInfo> Approvals(Guid runId)
+    {
+        lock (_gate) return _approvalOrder.Select(id => _approvals[id]).Where(a => a.RunId == runId).ToArray();
     }
 
     // ADR-0007: an operation's events are buffered and stored only if it succeeds; a rejection stores POLICY_DENIED or FINANCE_ERROR instead.

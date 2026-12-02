@@ -49,12 +49,17 @@ public enum LedgerReasonCode
     // finance-reasons/v7 (ADR-0013)
     DirectWriteNotAllowed,
     // finance-reasons/v8 (ADR-0017)
-    OperatorStopped
+    OperatorStopped,
+    // finance-reasons/v9 (ADR-0020)
+    ApprovalRejected,
+    ApprovalExpired,
+    ApprovalNotFound,
+    ApprovalNotPending
 }
 
 public static class LedgerReasonCodes
 {
-    public const string CatalogVersion = "finance-reasons/v8";
+    public const string CatalogVersion = "finance-reasons/v9";
 
     public static LedgerOutcome OutcomeOf(LedgerReasonCode code) => code switch
     {
@@ -84,13 +89,17 @@ public static class LedgerReasonCodes
             or LedgerReasonCode.WallTimeBudgetExceeded
             or LedgerReasonCode.TokenBudgetExceeded
             or LedgerReasonCode.CostBudgetExceeded
-            or LedgerReasonCode.DirectWriteNotAllowed => LedgerOutcome.Denied,
+            or LedgerReasonCode.DirectWriteNotAllowed
+            or LedgerReasonCode.ApprovalRejected
+            or LedgerReasonCode.ApprovalExpired
+            or LedgerReasonCode.ApprovalNotFound => LedgerOutcome.Denied,
         LedgerReasonCode.IdempotencyKeyConflict
             or LedgerReasonCode.InvoiceReferenceConflict
             or LedgerReasonCode.RunPolicyConflict
             or LedgerReasonCode.InvalidRunTransition
             or LedgerReasonCode.ToolCallIdConflict
-            or LedgerReasonCode.OperatorStopped => LedgerOutcome.Conflict,
+            or LedgerReasonCode.OperatorStopped
+            or LedgerReasonCode.ApprovalNotPending => LedgerOutcome.Conflict,
         LedgerReasonCode.UnsupportedCapability => LedgerOutcome.UnsupportedCapability,
         LedgerReasonCode.ConcurrentStateChange
             or LedgerReasonCode.LedgerInvariantViolation
@@ -137,6 +146,10 @@ public static class LedgerReasonCodes
         LedgerReasonCode.CostBudgetExceeded => "COST_BUDGET_EXCEEDED",
         LedgerReasonCode.DirectWriteNotAllowed => "DIRECT_WRITE_NOT_ALLOWED",
         LedgerReasonCode.OperatorStopped => "OPERATOR_STOPPED",
+        LedgerReasonCode.ApprovalRejected => "APPROVAL_REJECTED",
+        LedgerReasonCode.ApprovalExpired => "APPROVAL_EXPIRED",
+        LedgerReasonCode.ApprovalNotFound => "APPROVAL_NOT_FOUND",
+        LedgerReasonCode.ApprovalNotPending => "APPROVAL_NOT_PENDING",
         _ => "INTERNAL_ERROR"
     };
 

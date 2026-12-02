@@ -182,6 +182,9 @@ internal sealed class BatchingLedger(PostgresLedger inner, BatchStore store) : I
     public EnvironmentView GetEnvironment(Guid runId) => throw new NotSupportedException();
     public RunInfo? ClaimQueuedRun(byte[] tokenHash, DateTimeOffset now, DateTimeOffset expiresAt) => throw new NotSupportedException();
     public OperatorStopResult StopAll(string? reason, string source) => throw new NotSupportedException();
+    public ApprovalRequestResult RequestApproval(Guid runId, string toolCallId, MoneyCall call) => throw new NotSupportedException();
+    public ApprovalInfo DecideApproval(Guid runId, Guid approvalId, bool grant, string? decidedBy, string? reason) => throw new NotSupportedException();
+    public IReadOnlyList<ApprovalInfo> Approvals(Guid runId) => inner.Approvals(runId);
     public OperatorState ResumeAll(string? reason, string source) => throw new NotSupportedException();
     public OperatorState GetOperatorState() => inner.GetOperatorState();
     public IReadOnlyList<OperatorSwitchEntry> OperatorHistory(int limit) => inner.OperatorHistory(limit);

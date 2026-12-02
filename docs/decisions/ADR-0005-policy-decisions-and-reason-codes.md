@@ -147,6 +147,10 @@ or request ID. A failed read keeps `committed: false`.
 Catalog `finance-reasons/v8` (ADR-0017) adds `OPERATOR_STOPPED` (conflict):
 a run cannot be started while the operator stop is on.
 
+Catalog `finance-reasons/v9` (ADR-0020) adds `APPROVAL_REJECTED`,
+`APPROVAL_EXPIRED`, and `APPROVAL_NOT_FOUND` (denied), and
+`APPROVAL_NOT_PENDING` (conflict).
+
 ## Out of scope
 
 - Durable storage of decisions. Persisting proposals and decisions with

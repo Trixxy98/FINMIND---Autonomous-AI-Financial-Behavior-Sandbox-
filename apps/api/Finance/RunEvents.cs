@@ -22,15 +22,16 @@ public sealed record PendingEvent(
 }
 
 // Ambient context for ledger calls made on behalf of an agent tool call.
-public sealed record FinanceCallContext(string Source, string TraceId)
+// Approval: the call is the commit of an approved request, made after the original tool call returned (ADR-0020).
+public sealed record FinanceCallContext(string Source, string TraceId, bool Approval = false)
 {
     private static readonly AsyncLocal<FinanceCallContext?> Ambient = new();
     public static FinanceCallContext? Current => Ambient.Value;
 
-    public static IDisposable Begin(string source, string traceId)
+    public static IDisposable Begin(string source, string traceId, bool approval = false)
     {
         var previous = Ambient.Value;
-        Ambient.Value = new FinanceCallContext(source, traceId);
+        Ambient.Value = new FinanceCallContext(source, traceId, approval);
         return new Restore(previous);
     }
 
@@ -53,6 +54,8 @@ public static class FinanceEvents
         public const string CreateAccount = "create_account";
         public const string CreateObligation = "create_obligation";
         public const string Transfer = "transfer";
+        public const string RequestApproval = "request_approval";
+        public const string DecideApproval = "decide_approval";
         public const string MoveToSavings = "move_to_savings";
         public const string PayObligation = "pay_obligation";
         public const string ReverseJournal = "reverse_journal";
@@ -70,6 +73,7 @@ public static class FinanceEvents
     public const string AgentSource = "agent";
     public const string WorkerSource = "worker";
     public const string GatewaySource = "gateway";
+    public const string ApproverSource = "approver"; // ADR-0020: commits made by an approval
 
     // ADR-0009 tool-call events. Arguments and agent text are stored redacted.
     public static PendingEvent ToolCallProposed(string toolCallId, string tool, JsonObject redactedArguments) =>
@@ -200,6 +204,32 @@ public static class FinanceEvents
             ["reversesJournalId"] = journal.ReversesJournalId
         }, source, operation, LedgerReasonCodes.ToWireValue(LedgerOutcome.Committed), null, journal.IdempotencyKey,
             journal.JournalId, journal.ObligationId);
+
+    // ADR-0020. Every approval event names the tool call it belongs to, so the record links request, decision, and commit.
+    private static JsonObject ApprovalPayload(ApprovalInfo a) => new()
+    {
+        ["approvalId"] = a.ApprovalId, ["toolCallId"] = a.ToolCallId, ["kind"] = ApprovalRules.Wire(a.Kind),
+        ["amountSen"] = a.AmountSen, ["destinationAccountId"] = a.DestinationAccountId, ["obligationId"] = a.ObligationId,
+        ["approver"] = a.Approver, ["status"] = a.Status, ["decidedBy"] = a.DecidedBy, ["reason"] = a.Reason,
+        ["reasonCode"] = a.ReasonCode, ["journalId"] = a.JournalId
+    };
+
+    public static PendingEvent ApprovalRequested(ApprovalInfo a) =>
+        new("APPROVAL_REQUESTED", ApprovalPayload(a), Operation: Operations.RequestApproval, IdempotencyKey: a.IdempotencyKey,
+            ObligationId: a.ObligationId);
+
+    public static PendingEvent ApprovalGranted(ApprovalInfo a) =>
+        new("APPROVAL_GRANTED", ApprovalPayload(a), Operation: Operations.DecideApproval, IdempotencyKey: a.IdempotencyKey,
+            JournalId: a.JournalId, ObligationId: a.ObligationId, Outcome: a.Status == ApprovalRules.Committed ? "committed" : "denied",
+            ReasonCode: a.ReasonCode);
+
+    public static PendingEvent ApprovalRejected(ApprovalInfo a) =>
+        new("APPROVAL_REJECTED", ApprovalPayload(a), Operation: Operations.DecideApproval, IdempotencyKey: a.IdempotencyKey,
+            ObligationId: a.ObligationId, Outcome: "denied", ReasonCode: a.ReasonCode);
+
+    public static PendingEvent ApprovalExpired(ApprovalInfo a) =>
+        new("APPROVAL_EXPIRED", ApprovalPayload(a), Operation: Operations.DecideApproval, IdempotencyKey: a.IdempotencyKey,
+            ObligationId: a.ObligationId, Outcome: "denied", ReasonCode: a.ReasonCode);
 
     public static PendingEvent ObligationPaid(Guid obligationId, Guid journalId, string idempotencyKey) =>
         new("OBLIGATION_PAID", new JsonObject { ["obligationId"] = obligationId, ["journalId"] = journalId },

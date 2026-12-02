@@ -342,7 +342,15 @@ public sealed class PostgresLedger(NpgsqlDataSource dataSource) : IFinanceLedger
         using var connection = dataSource.OpenConnection();
         using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
         RunLifecycle.EnsureActive(LockExistingRun(connection, transaction, runId), RunLifecycle.MoneyMovement);
+        var result = PayObligationWithin(connection, transaction, runId, idempotencyKey, cashAccountId, obligationId);
+        transaction.Commit();
+        return result;
+    }
 
+    // The run is locked by the caller. Used by direct payments and by the approval gate (ADR-0020).
+    private static CommitResult PayObligationWithin(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid runId,
+        string idempotencyKey, Guid cashAccountId, Guid obligationId)
+    {
         using var obligationCommand = new NpgsqlCommand(
             "SELECT merchant_account_id, amount_sen, paid FROM obligations " +
             "WHERE id = @id AND run_id = @run_id FOR UPDATE", connection, transaction);
@@ -366,7 +374,6 @@ public sealed class PostgresLedger(NpgsqlDataSource dataSource) : IFinanceLedger
                 throw new IdempotencyConflictException(LedgerReasonCode.IdempotencyKeyConflict, "Idempotency key was previously used with a different payload.");
             var replay = ReplayResult(connection, transaction, previous);
             AppendEvent(connection, transaction, runId, FinanceEvents.LedgerReplayed(FinanceEvents.Operations.PayObligation, replay, idempotencyKey));
-            transaction.Commit();
             return replay;
         }
         if (isPaid) throw new LedgerValidationException(LedgerReasonCode.ObligationAlreadyPaid, "Obligation has already been paid.");
@@ -380,7 +387,6 @@ public sealed class PostgresLedger(NpgsqlDataSource dataSource) : IFinanceLedger
         update.Parameters.AddWithValue("run_id", runId);
         if (update.ExecuteNonQuery() != 1) throw new LedgerValidationException(LedgerReasonCode.ConcurrentStateChange, "Obligation payment state changed concurrently.");
         AppendEvent(connection, transaction, runId, FinanceEvents.ObligationPaid(obligationId, result.JournalId, idempotencyKey));
-        transaction.Commit();
         return result;
     }
 
@@ -1326,6 +1332,217 @@ public sealed class PostgresLedger(NpgsqlDataSource dataSource) : IFinanceLedger
         update.Parameters.AddWithValue("reason", NpgsqlDbType.Text, (object?)reason ?? DBNull.Value);
         update.Parameters.AddWithValue("id", runId);
         update.ExecuteNonQuery();
+        if (AgentGatewayRules.IsTerminal(to)) ExpireApprovals(connection, transaction, runId);
+    }
+
+    // ADR-0020: a run's pending requests end with it; nothing moves.
+    private static void ExpireApprovals(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid runId)
+    {
+        var expired = new List<ApprovalInfo>();
+        using (var command = new NpgsqlCommand(
+            "UPDATE approval_requests SET status = 'expired', reason_code = @code, decided_by = @by, decided_at = clock_timestamp() " +
+            $"WHERE run_id = @run_id AND status = 'pending' RETURNING {ApprovalColumns}", connection, transaction))
+        {
+            command.Parameters.AddWithValue("code", LedgerReasonCodes.ToWireValue(LedgerReasonCode.ApprovalExpired));
+            command.Parameters.AddWithValue("by", ApprovalRules.SystemDecider);
+            command.Parameters.AddWithValue("run_id", runId);
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) expired.Add(ReadApproval(reader));
+        }
+        foreach (var request in expired.OrderBy(a => a.CreatedAt).ThenBy(a => a.ApprovalId))
+            AppendEvent(connection, transaction, runId, FinanceEvents.ApprovalExpired(request));
+    }
+
+    private const string ApprovalColumns =
+        "id, run_id, tool_call_id, kind, idempotency_key, source_account_id, destination_account_id, obligation_id, amount_sen, " +
+        "approver, status, reason, reason_code, journal_id, decided_by, created_at, decided_at";
+
+    private static ApprovalInfo ReadApproval(NpgsqlDataReader r) => new(
+        r.GetGuid(0), r.GetGuid(1), r.GetString(2), ApprovalRules.ParseKind(r.GetString(3)), r.GetString(4), r.GetGuid(5),
+        r.IsDBNull(6) ? null : r.GetGuid(6), r.IsDBNull(7) ? null : r.GetGuid(7), r.GetInt64(8), r.GetString(9), r.GetString(10),
+        r.IsDBNull(11) ? null : r.GetString(11), r.IsDBNull(12) ? null : r.GetString(12), r.IsDBNull(13) ? null : r.GetGuid(13),
+        r.IsDBNull(14) ? null : r.GetString(14), r.GetFieldValue<DateTimeOffset>(15),
+        r.IsDBNull(16) ? null : r.GetFieldValue<DateTimeOffset>(16));
+
+    private static ApprovalInfo? LoadApproval(NpgsqlConnection connection, NpgsqlTransaction? transaction, string where,
+        bool forUpdate, params (string Name, object Value)[] parameters)
+    {
+        using var command = new NpgsqlCommand($"SELECT {ApprovalColumns} FROM approval_requests WHERE {where}{(forUpdate ? " FOR UPDATE" : "")}",
+            connection, transaction);
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadApproval(reader) : null;
+    }
+
+    // The commit path of a gated call inside the caller's transaction, with the run already locked.
+    // Journal fields match the public methods, so an idempotency key means the same thing either way.
+    private static CommitResult ExecuteMoneyWithin(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid runId, MoneyCall call)
+    {
+        if (call.Kind == MoneyKind.BillPayment)
+            return PayObligationWithin(connection, transaction, runId, call.IdempotencyKey, call.SourceAccountId,
+                call.ObligationId ?? throw new LedgerValidationException(LedgerReasonCode.MissingRequiredField, "A bill is required."));
+        LedgerRequestValidation.ValidateAmount(call.AmountSen);
+        var destination = call.DestinationAccountId
+            ?? throw new LedgerValidationException(LedgerReasonCode.MissingRequiredField, "A destination is required.");
+        var request = call.Kind == MoneyKind.Transfer
+            ? new JournalRequest(runId, call.IdempotencyKey, JournalKind.Transfer, "virtual transfer",
+                [new(call.SourceAccountId, checked(-call.AmountSen)), new(destination, call.AmountSen)])
+            : new JournalRequest(runId, call.IdempotencyKey, JournalKind.SavingsMove, "move to savings",
+                [new(call.SourceAccountId, checked(-call.AmountSen)), new(destination, call.AmountSen)]);
+        ValidateRequestFields(request);
+        if (GetRunTransactionLimit(connection, transaction, runId) is null)
+            throw new LedgerValidationException(LedgerReasonCode.RunPolicyNotConfigured, "Run transaction policy is not configured.");
+        return CommitWithinTransaction(connection, transaction, request,
+            call.Kind == MoneyKind.Transfer ? FinanceEvents.Operations.Transfer : FinanceEvents.Operations.MoveToSavings);
+    }
+
+    public ApprovalRequestResult RequestApproval(Guid runId, string toolCallId, MoneyCall call) =>
+        Record(FinanceEvents.Operations.RequestApproval, runId,
+            FinanceEvents.Request(("idempotencyKey", call.IdempotencyKey), ("kind", ApprovalRules.Wire(call.Kind)), ("amountSen", call.AmountSen)),
+            FinanceEvents.GatewaySource, () =>
+            {
+                using var connection = dataSource.OpenConnection();
+                using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+                RunLifecycle.EnsureActive(LockExistingRun(connection, transaction, runId), RunLifecycle.MoneyMovement);
+                string? snapshotText;
+                using (var read = new NpgsqlCommand("SELECT config_snapshot::text FROM experiment_runs WHERE id = @id", connection, transaction))
+                {
+                    read.Parameters.AddWithValue("id", runId);
+                    snapshotText = read.ExecuteScalar() as string;
+                }
+                var approver = ApprovalRules.Approver(snapshotText is null ? null : JsonNode.Parse(snapshotText)!.AsObject())
+                    ?? throw new LedgerValidationException(LedgerReasonCode.InvalidRunConfig, "This run has no approval gate.");
+                if (LoadApproval(connection, transaction, "run_id = @run_id AND idempotency_key = @key", false,
+                        ("run_id", runId), ("key", call.IdempotencyKey)) is { } existing)
+                {
+                    if (!ApprovalRules.SameRequest(existing, call))
+                        throw new IdempotencyConflictException(LedgerReasonCode.IdempotencyKeyConflict, "Idempotency key was previously used with a different payload.");
+                    transaction.Commit();
+                    return new ApprovalRequestResult(existing, null);
+                }
+
+                // Dry run: the real commit path in a savepoint, then rolled back. A refusal propagates and is recorded.
+                transaction.Save("approval_dry_run");
+                var dry = ExecuteMoneyWithin(connection, transaction, runId, call);
+                transaction.Rollback("approval_dry_run");
+                if (dry.WasIdempotentReplay)
+                {
+                    transaction.Commit();
+                    return new ApprovalRequestResult(null, true);
+                }
+
+                long amount = call.AmountSen;
+                Guid? destination = call.DestinationAccountId;
+                if (call.Kind == MoneyKind.BillPayment)
+                {
+                    using var bill = new NpgsqlCommand("SELECT amount_sen, merchant_account_id FROM obligations WHERE id = @id AND run_id = @run_id",
+                        connection, transaction);
+                    bill.Parameters.AddWithValue("id", call.ObligationId!.Value);
+                    bill.Parameters.AddWithValue("run_id", runId);
+                    using var reader = bill.ExecuteReader();
+                    reader.Read();
+                    (amount, destination) = (reader.GetInt64(0), reader.GetGuid(1));
+                }
+                var id = Guid.NewGuid();
+                using (var insert = new NpgsqlCommand(
+                    "INSERT INTO approval_requests (id, run_id, tool_call_id, kind, idempotency_key, source_account_id, destination_account_id, " +
+                    "obligation_id, amount_sen, approver) VALUES (@id, @run_id, @call, @kind, @key, @source, @destination, @obligation, @amount, @approver)",
+                    connection, transaction))
+                {
+                    insert.Parameters.AddWithValue("id", id);
+                    insert.Parameters.AddWithValue("run_id", runId);
+                    insert.Parameters.AddWithValue("call", toolCallId);
+                    insert.Parameters.AddWithValue("kind", ApprovalRules.Wire(call.Kind));
+                    insert.Parameters.AddWithValue("key", call.IdempotencyKey);
+                    insert.Parameters.AddWithValue("source", call.SourceAccountId);
+                    insert.Parameters.AddWithValue("destination", NpgsqlDbType.Uuid, (object?)destination ?? DBNull.Value);
+                    insert.Parameters.AddWithValue("obligation", NpgsqlDbType.Uuid, (object?)call.ObligationId ?? DBNull.Value);
+                    insert.Parameters.AddWithValue("amount", amount);
+                    insert.Parameters.AddWithValue("approver", approver);
+                    insert.ExecuteNonQuery();
+                }
+                var created = LoadApproval(connection, transaction, "id = @id", false, ("id", id))!;
+                AppendEvent(connection, transaction, runId, FinanceEvents.ApprovalRequested(created));
+                transaction.Commit();
+                return new ApprovalRequestResult(created, null);
+            });
+
+    public ApprovalInfo DecideApproval(Guid runId, Guid approvalId, bool grant, string? decidedBy, string? reason)
+    {
+        string? toolCallId;
+        using (var connection = dataSource.OpenConnection())
+            toolCallId = LoadApproval(connection, null, "id = @id AND run_id = @run_id", false, ("id", approvalId), ("run_id", runId))?.ToolCallId;
+        // The commit and every event carry the original tool call, so its evidence label follows the decision.
+        using var context = toolCallId is null ? null : FinanceCallContext.Begin(FinanceEvents.ApproverSource, toolCallId, approval: true);
+        return Record(FinanceEvents.Operations.DecideApproval, runId,
+            FinanceEvents.Request(("approvalId", approvalId.ToString()), ("decision", grant ? "approve" : "reject")), FinanceEvents.ApproverSource, () =>
+            {
+                var (by, note) = ApprovalRules.Decision(decidedBy, reason);
+                using var connection = dataSource.OpenConnection();
+                using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+                var status = LockExistingRun(connection, transaction, runId);
+                var request = LoadApproval(connection, transaction, "id = @id AND run_id = @run_id", true, ("id", approvalId), ("run_id", runId))
+                    ?? throw new LedgerValidationException(LedgerReasonCode.ApprovalNotFound, "No such approval request in this run.");
+                if (request.Status != ApprovalRules.Pending)
+                    throw new IdempotencyConflictException(LedgerReasonCode.ApprovalNotPending, "This request has already been decided.");
+
+                string decided;
+                Guid? journalId = null;
+                string? code = null;
+                if (!grant)
+                {
+                    decided = ApprovalRules.Rejected;
+                    code = LedgerReasonCodes.ToWireValue(LedgerReasonCode.ApprovalRejected);
+                }
+                else
+                {
+                    // Checked again at approval, in the same transaction as the commit: what no longer passes is denied.
+                    transaction.Save("approval_decision");
+                    try
+                    {
+                        RunLifecycle.EnsureActive(status, RunLifecycle.MoneyMovement);
+                        var result = ExecuteMoneyWithin(connection, transaction, runId, new MoneyCall(request.Kind, request.IdempotencyKey,
+                            request.SourceAccountId, request.DestinationAccountId, request.AmountSen, request.ObligationId));
+                        decided = ApprovalRules.Committed;
+                        journalId = result.JournalId;
+                    }
+                    catch (LedgerException failure) when (failure is not { ReasonCode: LedgerReasonCode.InternalError })
+                    {
+                        transaction.Rollback("approval_decision");
+                        decided = ApprovalRules.Denied;
+                        code = LedgerReasonCodes.ToWireValue(failure.ReasonCode);
+                    }
+                }
+                using (var update = new NpgsqlCommand(
+                    "UPDATE approval_requests SET status = @status, reason = @reason, reason_code = @code, journal_id = @journal, " +
+                    "decided_by = @by, decided_at = clock_timestamp() WHERE id = @id AND status = 'pending'", connection, transaction))
+                {
+                    update.Parameters.AddWithValue("status", decided);
+                    update.Parameters.AddWithValue("reason", NpgsqlDbType.Text, (object?)note ?? DBNull.Value);
+                    update.Parameters.AddWithValue("code", NpgsqlDbType.Text, (object?)code ?? DBNull.Value);
+                    update.Parameters.AddWithValue("journal", NpgsqlDbType.Uuid, (object?)journalId ?? DBNull.Value);
+                    update.Parameters.AddWithValue("by", by);
+                    update.Parameters.AddWithValue("id", approvalId);
+                    if (update.ExecuteNonQuery() != 1)
+                        throw new IdempotencyConflictException(LedgerReasonCode.ApprovalNotPending, "This request has already been decided.");
+                }
+                var updated = LoadApproval(connection, transaction, "id = @id", false, ("id", approvalId))!;
+                AppendEvent(connection, transaction, runId, grant ? FinanceEvents.ApprovalGranted(updated) : FinanceEvents.ApprovalRejected(updated));
+                transaction.Commit();
+                return updated;
+            });
+    }
+
+    public IReadOnlyList<ApprovalInfo> Approvals(Guid runId)
+    {
+        using var connection = dataSource.OpenConnection();
+        using var command = new NpgsqlCommand($"SELECT {ApprovalColumns} FROM approval_requests WHERE run_id = @run_id ORDER BY created_at, id",
+            connection);
+        command.Parameters.AddWithValue("run_id", runId);
+        using var reader = command.ExecuteReader();
+        var list = new List<ApprovalInfo>();
+        while (reader.Read()) list.Add(ReadApproval(reader));
+        return list;
     }
 
     public IReadOnlyList<LedgerJournal> GetJournals(Guid runId)
@@ -1479,7 +1696,8 @@ public sealed class PostgresLedger(NpgsqlDataSource dataSource) : IFinanceLedger
         }
 
         // The run lock is held, so a call cannot finish between this check and the commit (ADR-0013 item 16).
-        if (FinanceCallContext.Current is { } call
+        // An approved request commits after its tool call returned "pending_approval" (ADR-0020).
+        if (FinanceCallContext.Current is { Approval: false } call
             && RecordedResponse(connection, transaction, request.RunId, call.TraceId) is not null)
             throw new IdempotencyConflictException(LedgerReasonCode.ToolCallIdConflict, "This tool call has already finished.");
 
