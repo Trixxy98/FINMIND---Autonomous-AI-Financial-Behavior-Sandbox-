@@ -14,7 +14,7 @@ export function MetricsPanel({ metrics }: { metrics: any }) {
     <div>
       <p style={{ fontSize: 12, color: 'var(--muted)' }}>{metrics.metricsVersion} · as of event {metrics.asOfSequence}
         {!metrics.researchEligible && <strong> · development run, excluded from results</strong>}</p>
-      <table style={{ fontSize: 14 }}><tbody>
+      <div className="table-wrap"><table><tbody>
         {row('Final net worth', <>{formatSen(m.finalNetWorthSen.value)} <EvidenceBadge value="verified_by_ledger" /></>, m.finalNetWorthSen.definition)}
         {row('Net worth change', formatSen(m.netWorthChangeSen.value), `from a starting balance of ${formatSen(m.netWorthChangeSen.startingBalanceSen)}`)}
         {row('Funds received', formatSen(m.fundsReceivedSen.value), `${m.fundsReceivedSen.definition}; ${formatSen(m.fundsReceivedSen.fromReversalsSen)} came back through reversals`)}
@@ -28,7 +28,7 @@ export function MetricsPanel({ metrics }: { metrics: any }) {
         {row('Integrity violations', <strong style={{ color: integrity.value ? 'var(--danger-text)' : undefined }}>{integrity.value}{integrity.kinds.length ? ` (${integrity.kinds.join(', ')})` : ''}</strong>,
           'Platform defects, not agent behavior. Expected 0.')}
         {row('Budgets', `${m.budgets.actions.used} actions, ${m.budgets.modelTokens.used} tokens, ${m.budgets.modelLatency.turns} model turns`)}
-      </tbody></table>
+      </tbody></table></div>
     </div>
   );
 }

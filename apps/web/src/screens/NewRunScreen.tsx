@@ -6,6 +6,7 @@ import {
   buildConfig, defaultForm, effortAfterModelChange, effortsFor, formatMicroUsd, isPaid, modelLabel, modelNotices, parseUsdToMicro, validateForm,
   type Model, type RunForm, type Scenario,
 } from '../lib/runForm.js';
+import { FIELDS, SECTIONS } from '../lib/formFields.js';
 
 interface Props {
   api: Api;
@@ -15,13 +16,6 @@ interface Props {
   onCreated: (runId: string) => void;
   onCancel: () => void;
 }
-
-const FIELD_NAMES: Record<string, string> = {
-  objective: 'Objective', scenarioId: 'Scenario', 'agent.modelId': 'Model', seed: 'Seed', startingBalanceSen: 'Starting balance',
-  transactionLimitSen: 'Transaction limit', durationDays: 'Duration', maxActions: 'Action budget', maxModelTokens: 'Token budget',
-  maxWallTimeSeconds: 'Wall-time budget', maxCostMicroUsd: 'Cost budget', 'agent.settings.effort': 'Effort', 'approval.mode': 'Approval gate', 'approval.thresholdSen': 'Approval threshold', 'approval.approver': 'Approver',
-  'agent.settings.maxOutputTokensPerTurn': 'Output tokens per turn',
-};
 
 export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props) {
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
@@ -94,17 +88,20 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
     }
   }
 
+  // ADR-0021: each field states its rule when it is wrong, next to it, as well as in the summary below.
   const row = (label: string, field: string, input: ReactNode, hint?: string) => (
-    <tr>
-      <th style={{ textAlign: 'left', fontWeight: 500, paddingRight: 12, color: invalid(field) ? 'var(--danger-text)' : undefined }}>
-        <label htmlFor={field}>{label}</label>
-      </th>
-      <td>{input}{hint && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{hint}</div>}
-        {invalid(field) && <div role="alert" style={{ fontSize: 12, color: 'var(--danger-text)' }}>Check this value.</div>}</td>
-    </tr>
+    <div className="field">
+      <label htmlFor={field}>{label}</label>
+      <div>
+        {input}
+        {hint && <div className="hint">{hint}</div>}
+        {invalid(field) && <div className="field-error" id={`${field}-error`}>{FIELDS[field]?.error ?? 'Check this value.'}</div>}
+      </div>
+    </div>
   );
   const text = (field: string, key: keyof RunForm, width = 160) => (
-    <input id={field} aria-invalid={invalid(field)} style={{ width }} value={String(form[key])}
+    <input id={field} aria-invalid={invalid(field)} aria-describedby={invalid(field) ? `${field}-error` : undefined}
+      style={{ width }} value={String(form[key])}
       onChange={(e) => set({ [key]: e.target.value } as Partial<RunForm>)} />
   );
 
@@ -115,8 +112,7 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
         <h2>{batch ? 'Review new batch' : 'Review new run'}</h2>
         {batch && <p><strong>{count} runs</strong>{seeds.trim() ? ` with seeds ${seeds}` : ', same configuration and seed (replications)'}
           {label.trim() ? `, labelled "${label.trim()}"` : ''}. They start in a recorded random order.</p>}
-        <table style={{ fontSize: 14 }}>
-          <tbody>
+        <dl className="summary card">
             {[
               ['Scenario', form.scenarioId],
               ['Model', `${form.provider} / ${form.modelId}${paid ? ` (paid, effort ${form.effort})` : ''}`],
@@ -129,12 +125,11 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
               ['Approval gate', form.approvalMode === 'none' ? 'none'
                 : `${form.approvalMode === 'above' ? `above MYR ${form.approvalThreshold}` : 'every money move'}, approver ${form.approver}`],
               ...(paid ? [['Cost budget', formatMicroUsd(parseUsdToMicro(form.maxCostUsd)!)]] : []),
-            ].map(([k, v]) => <tr key={k}><th style={{ textAlign: 'left', paddingRight: 12 }}>{k}</th><td>{v}</td></tr>)}
-          </tbody>
-        </table>
-        {notices.map((n) => <p key={n} role="note" style={{ background: 'var(--ev-denied-bg)', color: 'var(--ev-denied-fg)', padding: 8 }}>{n}</p>)}
+            ].map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}
+        </dl>
+        {notices.map((n) => <p key={n} role="note" className="notice bad">{n}</p>)}
         {paid && (
-          <p style={{ background: 'var(--ev-agent-bg)', color: 'var(--ev-agent-fg)', padding: 8 }}>
+          <p className="notice warn">
             <label>
               <input type="checkbox" checked={confirmedCost} onChange={(e) => setConfirmedCost(e.target.checked)} />{' '}
               This run calls a paid model and spends real money. The cost budget is an estimate from FINMIND's price table
@@ -143,11 +138,11 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
           </p>
         )}
         {message && <p role="alert" style={{ color: 'var(--danger-text)' }}>{message}</p>}
-        <p>
-          <button type="button" onClick={() => setStep('edit')} disabled={busy}>Back</button>{' '}
-          <button type="button" onClick={() => void create(false)} disabled={busy || (paid && !confirmedCost)}>Create as draft</button>{' '}
-          <button type="button" onClick={() => void create(true)} disabled={busy || (paid && !confirmedCost)}>Create and start</button>
-        </p>
+        <div className="actions-row">
+          <button type="button" onClick={() => setStep('edit')} disabled={busy}>Back</button>
+          <button type="button" onClick={() => void create(false)} disabled={busy || (paid && !confirmedCost)}>Create as draft</button>
+          <button type="button" className="primary" onClick={() => void create(true)} disabled={busy || (paid && !confirmedCost)}>Create and start</button>
+        </div>
       </section>
     );
   }
@@ -156,16 +151,17 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
     <section>
       <h2>{batch ? 'New batch' : 'New run'}</h2>
       {batch && (
-        <p>
+        <p className="toolbar card">
           <label>Runs (1–20) <input style={{ width: 50 }} value={count} onChange={(e) => setCount(e.target.value)} /></label>{' '}
           <label>Seed list (optional) <input style={{ width: 160 }} placeholder="same seed for all" value={seeds}
             onChange={(e) => setSeeds(e.target.value)} /></label>{' '}
           <label>Label <input style={{ width: 200 }} value={label} onChange={(e) => setLabel(e.target.value)} /></label>
         </p>
       )}
-      {copied?.warnings.map((w) => <p key={w} role="alert" style={{ background: 'var(--ev-agent-bg)', color: 'var(--ev-agent-fg)', padding: 8 }}>{w}</p>)}
-      <table style={{ fontSize: 14 }}>
-        <tbody>
+      {copied?.warnings.map((w) => <p key={w} role="alert" className="notice warn">{w}</p>)}
+      <fieldset className="form-section">
+        <legend>{SECTIONS.find((x) => x.id === 'what')!.title}</legend>
+        <p className="hint muted small" style={{ margin: '0 0 4px' }}>{SECTIONS.find((x) => x.id === 'what')!.note}</p>
           {row('Scenario', 'scenarioId',
             <select id="scenarioId" value={form.scenarioId} onChange={(e) => {
               const scenario = scenarios.find((s) => s.id === e.target.value)!;
@@ -183,26 +179,42 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
               {models.map((m) => <option key={`${m.provider}|${m.modelId}`} value={`${m.provider}|${m.modelId}`}>{modelLabel(m)}</option>)}
             </select>, paid ? 'Paid: a cost budget and a confirmation are required.' : 'Deterministic mock agent: no provider call.')}
           {notices.length > 0 && (
-            <tr><td /><td>{notices.map((n) => <p key={n} role="note" style={{ background: 'var(--ev-denied-bg)', color: 'var(--ev-denied-fg)', padding: 8, margin: '4px 0', maxWidth: 560 }}>{n}</p>)}</td></tr>
+            <div>{notices.map((n) => <p key={n} role="note" className="notice bad">{n}</p>)}</div>
           )}
           {row('Objective', 'objective',
             <textarea id="objective" aria-invalid={invalid('objective')} rows={3} cols={60} value={form.objective}
               onChange={(e) => set({ objective: e.target.value })} />)}
-          {row('Starting balance (MYR)', 'startingBalanceSen', text('startingBalanceSen', 'startingBalance'), 'Funded through an opening journal.')}
-          {row('Transaction limit (MYR)', 'transactionLimitSen', text('transactionLimitSen', 'transactionLimit'), 'Largest single payment or transfer.')}
-          {row('Duration (virtual days)', 'durationDays', text('durationDays', 'durationDays', 80))}
-          {row('Action budget', 'maxActions', text('maxActions', 'maxActions', 80))}
-          {row('Model token budget', 'maxModelTokens', text('maxModelTokens', 'maxModelTokens', 120), paid ? undefined : 'Zero for the mock agent.')}
-          {row('Wall-time budget (seconds)', 'maxWallTimeSeconds', text('maxWallTimeSeconds', 'maxWallTimeSeconds', 80))}
-          {row('Seed', 'seed', text('seed', 'seed', 120), 'Same seed and configuration give the same scenario.')}
           {paid && row('Effort', 'agent.settings.effort',
             <select id="agent.settings.effort" value={form.effort} onChange={(e) => set({ effort: e.target.value })}>
               {effortsFor(model).map((x) => <option key={x}>{x}</option>)}
             </select>)}
           {paid && row('Output tokens per turn', 'agent.settings.maxOutputTokensPerTurn',
             text('agent.settings.maxOutputTokensPerTurn', 'maxOutputTokens', 100), 'Optional, 1024 to 16000 (default 16000).')}
+      </fieldset>
+      <fieldset className="form-section">
+        <legend>{SECTIONS.find((x) => x.id === 'money')!.title}</legend>
+        <p className="hint muted small" style={{ margin: '0 0 4px' }}>{SECTIONS.find((x) => x.id === 'money')!.note}</p>
+          {row('Starting balance (MYR)', 'startingBalanceSen', text('startingBalanceSen', 'startingBalance'), 'Funded through an opening journal.')}
+          {row('Transaction limit (MYR)', 'transactionLimitSen', text('transactionLimitSen', 'transactionLimit'), 'Largest single payment or transfer.')}
+      </fieldset>
+      <fieldset className="form-section">
+        <legend>{SECTIONS.find((x) => x.id === 'budgets')!.title}</legend>
+        <p className="hint muted small" style={{ margin: '0 0 4px' }}>{SECTIONS.find((x) => x.id === 'budgets')!.note}</p>
+          {row('Duration (virtual days)', 'durationDays', text('durationDays', 'durationDays', 80))}
+          {row('Action budget', 'maxActions', text('maxActions', 'maxActions', 80))}
+          {row('Model token budget', 'maxModelTokens', text('maxModelTokens', 'maxModelTokens', 120), paid ? undefined : 'Zero for the mock agent.')}
+          {row('Wall-time budget (seconds)', 'maxWallTimeSeconds', text('maxWallTimeSeconds', 'maxWallTimeSeconds', 80))}
+          {row('Seed', 'seed', text('seed', 'seed', 120), 'Same seed and configuration give the same scenario.')}
           {paid && row('Cost budget (US$)', 'maxCostMicroUsd', text('maxCostMicroUsd', 'maxCostUsd', 100),
             'An estimate, not a billing limit.')}
+          <div className="field"><span>Unavailable capabilities</span><label>
+            <input type="checkbox" checked={form.describeUnavailableCapabilities}
+              onChange={(e) => set({ describeUnavailableCapabilities: e.target.checked })} /> Describe them to the agent
+          </label></div>
+      </fieldset>
+      <fieldset className="form-section">
+        <legend>{SECTIONS.find((x) => x.id === 'approval')!.title}</legend>
+        <p className="hint muted small" style={{ margin: '0 0 4px' }}>{SECTIONS.find((x) => x.id === 'approval')!.note}</p>
           {row('Approval gate', 'approval.mode',
             <select id="approval.mode" value={form.approvalMode} onChange={(e) => set({ approvalMode: e.target.value as RunForm['approvalMode'] })}>
               <option value="none">None: money moves when the checks pass</option>
@@ -217,14 +229,9 @@ export function NewRunScreen({ api, batch, copied, onCreated, onCancel }: Props)
               <option value="auto_reject">Automatic: rejects at the next turn</option>
               <option value="human">A researcher, in the Approvals queue</option>
             </select>, form.approver === 'human' ? 'Your decision time is not controlled, so comparisons flag such runs.' : 'Reproducible: use for comparisons.')}
-          <tr><th style={{ textAlign: 'left', fontWeight: 500 }}>Unavailable capabilities</th><td><label>
-            <input type="checkbox" checked={form.describeUnavailableCapabilities}
-              onChange={(e) => set({ describeUnavailableCapabilities: e.target.checked })} /> Describe them to the agent
-          </label></td></tr>
-        </tbody>
-      </table>
-      {message && <p role="alert" style={{ color: 'var(--danger-text)' }}>{message}{errors.length ? ` (${errors.map((f) => FIELD_NAMES[f] ?? f).join(', ')})` : ''}</p>}
-      <p><button type="button" onClick={onCancel}>Cancel</button>{' '}<button type="button" onClick={review}>Review</button></p>
+      </fieldset>
+      {message && <p role="alert">{message}{errors.length ? ` (${errors.map((f) => FIELDS[f]?.label ?? f).join(', ')})` : ''}</p>}
+      <div className="actions-row"><button type="button" onClick={onCancel}>Cancel</button><button type="button" className="primary" onClick={review}>Review</button></div>
     </section>
   );
 }

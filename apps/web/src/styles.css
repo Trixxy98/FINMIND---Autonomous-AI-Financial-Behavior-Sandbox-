@@ -102,3 +102,56 @@ tbody tr:last-child td { border-bottom: 0; }
 .signin { max-width: 440px; margin: 72px auto; padding: var(--space-5); }
 .signin form { display: flex; gap: var(--space-2); align-items: end; flex-wrap: wrap; }
 .signin label { display: flex; flex-direction: column; gap: 4px; flex: 1; font-weight: 600; }
+
+/* ADR-0021 step 2: tabs, the run page, and forms */
+.tablist { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; border-bottom: 1px solid var(--border); margin: var(--space-4) 0 var(--space-3); }
+.tablist [role="tab"] {
+  border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted);
+  padding: 8px 12px; margin-bottom: -1px; font-weight: 500;
+}
+.tablist [role="tab"]:hover { color: var(--text); background: transparent; }
+.tablist [role="tab"][aria-selected="true"] { color: var(--text); border-bottom-color: var(--primary); font-weight: 600; }
+.tablist .tab-end { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; padding-bottom: 4px; }
+
+.back { margin: var(--space-3) 0 0; }
+.run-head { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-3) 0; }
+.run-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.run-title h2 { margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--border); }
+.progress { height: 6px; border-radius: 999px; background: var(--surface2); overflow: hidden; max-width: 420px; }
+.progress span { display: block; height: 100%; background: var(--primary); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-3); }
+.cards h3 { margin: 0 0 var(--space-2); font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.figure { font-size: 18px; font-weight: 700; }
+
+.split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+@media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+.sticky { position: sticky; top: var(--space-3); max-height: calc(100vh - 24px); overflow: auto; }
+tr.selectable { cursor: pointer; }
+tr.selectable:hover td { background: var(--surface2); }
+tr[aria-selected="true"] td { background: var(--ev-ledger-bg); }
+pre.code {
+  background: var(--surface2); padding: var(--space-2); overflow-x: auto; font-size: 12px; max-height: 300px;
+  white-space: pre-wrap; word-break: break-word; border-radius: var(--radius-small); margin: 0;
+}
+.detail h4 { margin: var(--space-3) 0 var(--space-1); font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+.notice { padding: var(--space-2) var(--space-3); border-radius: var(--radius); margin: var(--space-2) 0; }
+.notice.warn { background: var(--ev-agent-bg); color: var(--ev-agent-fg); }
+.notice.bad { background: var(--ev-denied-bg); color: var(--ev-denied-fg); }
+.notice.info { background: var(--ev-ledger-bg); color: var(--ev-ledger-fg); }
+
+.form-section { margin: 0 0 var(--space-3); }
+.form-section legend { font-weight: 700; font-size: 15px; padding: 0 4px; }
+fieldset.form-section { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: var(--space-3) var(--space-4); }
+.field { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-1) var(--space-3); padding: 6px 0; align-items: start; }
+@media (max-width: 700px) { .field { grid-template-columns: 1fr; } }
+.field > label { font-weight: 500; padding-top: 4px; }
+.field .hint { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.field .field-error { font-size: 12px; color: var(--danger-text); margin-top: 2px; font-weight: 600; }
+.field [aria-invalid="true"] { border-color: var(--danger-text); }
+.actions-row { display: flex; gap: var(--space-2); margin: var(--space-3) 0; }
+dl.summary { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 6px var(--space-3); margin: 0; }
+dl.summary dt { color: var(--muted); }
+dl.summary dd { margin: 0; }

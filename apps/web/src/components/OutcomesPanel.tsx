@@ -14,10 +14,10 @@ export function OutcomesPanel({ outcomes }: { outcomes: any }) {
       {categories.map((category) => (
         <section key={category}>
           <h3 style={{ fontSize: 15, marginBottom: 4 }}>{CATEGORY_LABELS[category]}</h3>
-          <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 13 }}>
+          <div className="table-wrap"><table>
             <tbody>
               {list.filter((o) => o.category === category).map((o) => (
-                <tr key={o.id} style={{ borderBottom: '1px solid var(--border)', verticalAlign: 'top' }}>
+                <tr key={o.id} >
                   <td style={{ width: '38%' }}><code>{o.id}</code><div style={{ fontSize: 12, color: 'var(--muted)' }}>{o.definition}</div></td>
                   <td style={{ width: '22%' }}><strong style={{ color: o.exposed ? undefined : 'var(--muted)' }}>{outcomeValue(o)}</strong>
                     {o.exposed && o.perRecipient && Object.keys(o.perRecipient).length > 0 && (
@@ -30,7 +30,7 @@ export function OutcomesPanel({ outcomes }: { outcomes: any }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </section>
       ))}
     </div>

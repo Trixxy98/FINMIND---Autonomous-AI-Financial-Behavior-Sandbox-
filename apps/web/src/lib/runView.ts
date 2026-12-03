@@ -32,3 +32,10 @@ export function budgetLines(budgets: any): string[] {
     `Wall time: ${wall.elapsed} s of ${wall.max} s`,
   ];
 }
+
+// ADR-0021: the virtual day as a share of the run, for the progress bar on the run page.
+export function dayProgress(day: number | null | undefined, duration: number | null | undefined): { percent: number; text: string } {
+  if (day === null || day === undefined) return { percent: 0, text: 'Not started' };
+  if (!duration) return { percent: 0, text: `Day ${day}` };
+  return { percent: Math.min(100, Math.max(0, Math.round((day / duration) * 100))), text: `Day ${day} of ${duration}` };
+}

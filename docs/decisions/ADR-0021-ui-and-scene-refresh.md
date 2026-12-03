@@ -1,6 +1,6 @@
 # FINMIND ADR 0021: UI Refresh and Pixel Scene v2
 
-- Status: Accepted 2 December 2026 (step 1 implemented); decisions 1 to 4 as proposed
+- Status: Accepted 2 December 2026 (steps 1 and 2 implemented); decisions 1 to 4 as proposed
 - Date: 2 December 2026
 - Scope: the look and usability of the web app, and the pixel-art scene
   (ADR-0016), without changing what any screen claims
@@ -117,6 +117,26 @@ Each step ends with tests, a report, and a stop for review:
   evidence bar with the counts written beside it, and "5 min ago" with the
   exact time on hover; an empty state links to New run.
 - Checked in a browser on the test database in both themes.
+
+#### Step 2 as implemented
+
+- Run page: a summary card (status pill, chips for scenario, model, kind of
+  run, approval gate, and stream; a day progress bar; the cancel control as a
+  danger button), wallet, budget, and evidence cards (the evidence card now
+  includes `pending`, which the old list left out), and a WAI-ARIA tab list
+  (`components/Tabs.tsx`, `lib/tabs.ts`) with the export buttons at its end.
+  Actions and the detail sit side by side; the detail stays in view while
+  the list scrolls; rows can be chosen with Enter; long reason codes wrap.
+- New run form: four sections (`lib/formFields.ts`), each field with its own
+  message stating the rule, linked with `aria-describedby`; the review step
+  is a summary card and "Create and start" the primary button.
+- Batches, Compare, Review, Approvals, and the panels: toolbars, cards, and
+  tables that scroll inside their box.
+- Tests (`tests/layout.test.js`): every field the form or the server can
+  reject has a section, a label, and a message stating its rule; the day
+  progress; keyboard movement between tabs.
+- Checked in a browser on the test database: tab keys (arrows, End, wrap),
+  the sticky detail, field errors, Batches, and Compare, in both themes.
 
 ## Out of scope
 

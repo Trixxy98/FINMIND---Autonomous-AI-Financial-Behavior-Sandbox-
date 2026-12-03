@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Api } from '../lib/api.js';
-import { evidenceLabel } from '../lib/evidence.js';
-import { evidenceSegments, relativeTime, statusTone } from '../lib/runsList.js';
+import { relativeTime, statusTone } from '../lib/runsList.js';
+import { EvidenceBar } from '../components/EvidenceBar.js';
 
 const STATUSES = ['', 'DRAFT', 'QUEUED', 'INITIALIZING', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'BUDGET_EXCEEDED'];
 const PAGE = 20;
@@ -11,24 +11,6 @@ interface Props {
   onOpen: (runId: string) => void;
   onNew: () => void;
   onCopy: (snapshot: any) => void;
-}
-
-// ADR-0021: one line per run. The evidence bar is drawn from the API's counts, which are written beside it.
-function EvidenceBar({ counts }: { counts: Record<string, number> | undefined }) {
-  if (!counts) return <span className="muted">…</span>;
-  const segments = evidenceSegments(counts);
-  if (segments.length === 0) return <span className="muted">No actions</span>;
-  return (
-    <div>
-      <div className="evbar" aria-hidden="true">
-        {segments.map((s) => <span key={s.label} className={`seg-${s.label}`} style={{ width: `${s.percent}%` }} />)}
-      </div>
-      <div className="evcounts">
-        <span>{counts.total} actions:</span>
-        {segments.map((s) => <span key={s.label}>{s.count} {evidenceLabel(s.label).text.toLowerCase()}</span>)}
-      </div>
-    </div>
-  );
 }
 
 export function RunsScreen({ api, onOpen, onNew, onCopy }: Props) {

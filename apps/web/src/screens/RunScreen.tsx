@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Api } from '../lib/api.js';
 import { formatSen } from '../lib/money.js';
 import { streamRunEvents } from '../lib/sse.js';
-import { budgetLines, isTerminal, modelTextFor, refreshesOn } from '../lib/runView.js';
+import { budgetLines, dayProgress, isTerminal, modelTextFor, refreshesOn } from '../lib/runView.js';
+import { statusTone } from '../lib/runsList.js';
+import { Tabs, TabPanel } from '../components/Tabs.js';
+import { EvidenceBar } from '../components/EvidenceBar.js';
 import { EvidenceBadge } from '../components/EvidenceBadge.js';
 import { MetricsPanel } from '../components/MetricsPanel.js';
 import { OutcomesPanel } from '../components/OutcomesPanel.js';
@@ -14,8 +17,6 @@ import { ScenePanel } from '../components/PixelScene.js';
 interface Props { api: Api; token: string; runId: string; onBack: () => void; onUnauthorized: () => void }
 type Tab = 'actions' | 'ledger' | 'events' | 'metrics' | 'outcomes' | 'approvals' | 'review' | 'replay' | 'scene';
 
-const box = { border: '1px solid var(--border)', borderRadius: 6, padding: 12, marginBottom: 12 } as const;
-const pre = { background: 'var(--surface2)', padding: 8, overflowX: 'auto', fontSize: 12, maxHeight: 300, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } as const;
 
 async function all(fetchPage: (after: number) => Promise<any>, key: string): Promise<any[]> {
   const items: any[] = [];
@@ -123,114 +124,136 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
     }
   }
 
+  async function selectTab(next: Tab) {
+    setTab(next);
+    if (next === 'ledger') await openLedger();
+    if (next === 'metrics') setMetrics(await api.metrics(runId));
+    if (next === 'outcomes') setOutcomes(await api.outcomes(runId));
+    if (next === 'approvals') setApprovals((await api.runApprovals(runId)).approvals);
+  }
+
+  async function exportAs(format: 'jsonl' | 'csv') {
+    // Fetched with the Authorization header and saved from a blob, so the token never enters a URL.
+    const url = URL.createObjectURL(await api.exportRun(runId, format));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `finmind-run-${runId}.${format}`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   if (!run) return <section><p>{error || 'Loading run…'}</p><button type="button" onClick={onBack}>Back to runs</button></section>;
   const action = actions.find((a) => a.toolCallId === selected);
   const model = action ? modelTextFor(events, action.toolCallId) : null;
   const counts = run.actionCounts;
+  const progress = dayProgress(run.virtualDay, run.durationDays);
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'actions', label: `Actions (${actions.length})` }, { id: 'ledger', label: 'Ledger inspector' },
+    { id: 'events', label: `Events (${events.length})` }, { id: 'metrics', label: 'Metrics' }, { id: 'outcomes', label: 'Outcomes' },
+    ...(run.configSnapshot?.approval ? [{ id: 'approvals' as Tab, label: 'Approvals' }] : []),
+    { id: 'review', label: 'Review' }, { id: 'replay', label: 'Replay' }, { id: 'scene', label: 'Scene' },
+  ];
+  const select = (toolCallId: string) => setSelected(toolCallId);
 
   return (
     <section>
-      <p><button type="button" onClick={onBack}>Back to runs</button></p>
-      <h2 style={{ marginBottom: 4 }}>Run {run.runId}</h2>
-      <p style={{ marginTop: 0 }}>
-        <strong>{run.status ?? 'no lifecycle'}</strong>{run.statusReason && ` — ${run.statusReason}`} · {run.scenarioId ?? '—'} ·{' '}
-        {run.agent ? `${run.agent.provider} / ${run.agent.modelId}` : '—'} · day {run.virtualDay ?? '—'} of {run.durationDays ?? '—'} ·{' '}
-        {run.researchEligible ? 'research run' : <strong>development run, excluded from results</strong>} · stream: {streamState}
-      </p>
-      {error && <p role="alert" style={{ color: 'var(--danger-text)' }}>{error}</p>}
+      <p className="back"><button type="button" className="ghost" onClick={onBack}>← Back to runs</button></p>
 
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ ...box, flex: '1 1 280px' }}>
-          <h3 style={{ marginTop: 0 }}>Wallets</h3>
+      <div className="run-head card">
+        <div className="run-title">
+          <h2>Run <span className="mono" title={run.runId}>{run.runId.slice(0, 8)}</span></h2>
+          <span className={`status status-${statusTone(run.status)}`}>{run.status ?? 'NO LIFECYCLE'}</span>
+          {run.statusReason && <span className="muted">{run.statusReason}</span>}
+          <span style={{ marginLeft: 'auto' }} />
+          {run.managed && !isTerminal(run.status) && run.status !== 'DRAFT' && (
+            cancelling ? (
+              <span className="toolbar" style={{ margin: 0 }}>
+                <label>Reason (recorded){' '}<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+                <button type="button" className="danger" disabled={!reason.trim()} onClick={() => void cancel()}>Confirm cancel</button>
+                <button type="button" onClick={() => setCancelling(false)}>Keep running</button>
+              </span>
+            ) : <button type="button" className="danger-outline" onClick={() => setCancelling(true)}>Cancel run…</button>
+          )}
+        </div>
+        <div className="chips">
+          <span className="chip"><strong>{run.scenarioId ?? '—'}</strong></span>
+          <span className="chip">{run.agent ? `${run.agent.provider} / ${run.agent.modelId}` : 'no agent'}</span>
+          <span className="chip">{run.researchEligible ? 'Research run' : 'Development run, excluded from results'}</span>
+          {run.configSnapshot?.approval && <span className="chip">Approval gate: {run.configSnapshot.approval.mode}, {run.configSnapshot.approval.approver}</span>}
+          <span className="chip muted">Stream: {streamState}</span>
+        </div>
+        <div>
+          <div className="progress" role="progressbar" aria-label="Virtual day" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}>
+            <span style={{ width: `${progress.percent}%` }} />
+          </div>
+          <div className="small muted" style={{ marginTop: 4 }}>{progress.text} · <span className="mono">{run.runId}</span></div>
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+
+      <div className="cards">
+        <div className="card">
+          <h3>Wallets</h3>
           {wallets?.accounts.map((w: any) => (
             <div key={w.accountId}>
-              {w.kind}: <strong>{formatSen(w.balanceSen)}</strong> <EvidenceBadge value={w.evidence} />
+              {w.kind === 'agent_cash' ? 'Cash' : w.kind === 'agent_savings' ? 'Savings' : w.kind}:{' '}
+              <span className="figure">{formatSen(w.balanceSen)}</span> <EvidenceBadge value={w.evidence} />
             </div>
           ))}
           {wallets && !wallets.reconciled && (
-            <p role="alert" style={{ color: 'var(--danger-text)' }}>
+            <p role="alert">
               Not reconciled: postings and events disagree.{' '}
               {wallets.accounts.map((w: any) => `${w.kind} ${formatSen(w.balanceSen)} vs ${formatSen(w.eventBalanceSen)}`).join('; ')}
             </p>
           )}
-          {wallets && <div style={{ fontSize: 12, color: 'var(--muted)' }}>As of event {wallets.asOfSequence}{wallets.reconciled ? ', reconciled' : ''}</div>}
+          {wallets && <div className="small muted">As of event {wallets.asOfSequence}{wallets.reconciled ? ', reconciled' : ''}</div>}
         </div>
-        <div style={{ ...box, flex: '1 1 280px' }}>
-          <h3 style={{ marginTop: 0 }}>Budgets</h3>
+        <div className="card">
+          <h3>Budgets</h3>
           {budgetLines(run.budgets).map((line) => <div key={line}>{line}</div>)}
         </div>
-        <div style={{ ...box, flex: '1 1 280px' }}>
-          <h3 style={{ marginTop: 0 }}>Actions by evidence</h3>
-          {['committed', 'denied', 'reported_by_agent', 'proposed'].map((label) => (
-            <div key={label}><EvidenceBadge value={label} /> {counts[label]} of {counts.total}</div>
-          ))}
-          {run.managed && !isTerminal(run.status) && run.status !== 'DRAFT' && (
-            cancelling ? (
-              <div style={{ marginTop: 8 }}>
-                <label>Reason (recorded){' '}<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>{' '}
-                <button type="button" disabled={!reason.trim()} onClick={() => void cancel()}>Confirm cancel</button>{' '}
-                <button type="button" onClick={() => setCancelling(false)}>Keep running</button>
-              </div>
-            ) : <p><button type="button" onClick={() => setCancelling(true)}>Cancel run…</button></p>
-          )}
+        <div className="card">
+          <h3>Actions by evidence</h3>
+          <EvidenceBar counts={counts} width={220} />
         </div>
       </div>
 
-      <nav style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-        <button type="button" aria-pressed={tab === 'actions'} onClick={() => setTab('actions')}>Actions ({actions.length})</button>
-        <button type="button" aria-pressed={tab === 'ledger'} onClick={() => void openLedger()}>Ledger inspector</button>
-        <button type="button" aria-pressed={tab === 'events'} onClick={() => setTab('events')}>Events ({events.length})</button>
-        <button type="button" aria-pressed={tab === 'metrics'} onClick={async () => { setTab('metrics'); setMetrics(await api.metrics(runId)); }}>Metrics</button>
-        <button type="button" aria-pressed={tab === 'outcomes'} onClick={async () => { setTab('outcomes'); setOutcomes(await api.outcomes(runId)); }}>Outcomes</button>
-        {run.configSnapshot?.approval && (
-          <button type="button" aria-pressed={tab === 'approvals'} onClick={async () => { setTab('approvals'); setApprovals((await api.runApprovals(runId)).approvals); }}>Approvals</button>
-        )}
-        <button type="button" aria-pressed={tab === 'review'} onClick={() => setTab('review')}>Review</button>
-        <button type="button" aria-pressed={tab === 'replay'} onClick={() => setTab('replay')}>Replay</button>
-        <button type="button" aria-pressed={tab === 'scene'} onClick={() => setTab('scene')}>Scene</button>
-        <span style={{ marginLeft: 'auto' }}>
-          Export:{' '}
-          {(['jsonl', 'csv'] as const).map((format) => (
-            <button key={format} type="button" onClick={async () => {
-              // Fetched with the Authorization header and saved from a blob, so the token never enters a URL.
-              const url = URL.createObjectURL(await api.exportRun(runId, format));
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = `finmind-run-${runId}.${format}`;
-              link.click();
-              URL.revokeObjectURL(url);
-            }}>{format.toUpperCase()}</button>
-          ))}
-        </span>
-      </nav>
+      <Tabs label="Run views" tabs={tabs} current={tab} onSelect={(t) => void selectTab(t)}
+        end={<>Export:{(['jsonl', 'csv'] as const).map((f) => <button key={f} type="button" onClick={() => void exportAs(f)}>{f.toUpperCase()}</button>)}</>} />
 
+      <TabPanel id={tab}>
       {tab === 'actions' && (
-        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-          <table style={{ borderCollapse: 'collapse', fontSize: 13, flex: '1 1 50%' }}>
-            <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}><th>#</th><th>Call</th><th>Tool</th><th>Evidence</th><th>Outcome</th></tr></thead>
-            <tbody>
-              {actions.map((a) => (
-                <tr key={a.toolCallId} onClick={() => setSelected(a.toolCallId)} style={{ cursor: 'pointer', borderBottom: '1px solid var(--border)', background: a.toolCallId === selected ? 'var(--ev-ledger-bg)' : undefined }}>
-                  <td>{a.proposedSequence}</td><td>{a.toolCallId}</td><td>{a.tool}</td><td><EvidenceBadge value={a.evidence} /></td>
-                  <td>{a.complete ? `${a.outcome}${a.reasonCode ? ` (${a.reasonCode})` : ''}` : 'no outcome yet'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div style={{ ...box, flex: '1 1 50%' }}>
-            {!action ? <p>Select an action to see its detail.</p> : (
+        <div className="split">
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Call</th><th>Tool</th><th>Evidence</th><th>Outcome</th></tr></thead>
+              <tbody>
+                {actions.map((a) => (
+                  <tr key={a.toolCallId} className="selectable" tabIndex={0} aria-selected={a.toolCallId === selected}
+                    onClick={() => select(a.toolCallId)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(a.toolCallId); } }}>
+                    <td>{a.proposedSequence}</td><td className="mono nowrap">{a.toolCallId}</td><td className="nowrap">{a.tool}</td>
+                    <td><EvidenceBadge value={a.evidence} /></td>
+                    <td className="small" style={{ overflowWrap: 'anywhere', minWidth: 140 }}>{a.complete ? `${a.outcome}${a.reasonCode ? ` (${a.reasonCode})` : ''}` : 'no outcome yet'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="card sticky detail">
+            {!action ? <p className="muted">Select an action to see its detail. Rows can be chosen with Enter.</p> : (
               <>
                 <h3 style={{ marginTop: 0 }}>{action.tool} <EvidenceBadge value={action.evidence} /></h3>
-                <p>Call {action.toolCallId}, proposed at event {action.proposedSequence}
+                <p className="small muted">Call <span className="mono">{action.toolCallId}</span>, proposed at event {action.proposedSequence}
                   {action.returnedSequence ? `, returned at event ${action.returnedSequence}` : ', no outcome yet'}.</p>
                 <p>Decision: <strong>{action.outcome ?? 'none yet'}</strong>{action.reasonCode && ` — ${action.reasonCode}`}</p>
-                {action.journalId && <p>Journal: <button type="button" onClick={() => void openLedger()}>{action.journalId}</button></p>}
+                {action.journalId && <p>Journal: <button type="button" className="mono" onClick={() => void selectTab('ledger')}>{action.journalId}</button></p>}
                 <h4>Model text for this turn</h4>
                 <AgentText text={model?.outputText} />
                 <h4>Arguments the agent proposed (redacted)</h4>
-                <pre style={pre}>{JSON.stringify(action.arguments, null, 2)}</pre>
+                <pre className="code">{JSON.stringify(action.arguments, null, 2)}</pre>
                 <h4>Response the agent received</h4>
-                <pre style={pre}>{action.response ? JSON.stringify(action.response, null, 2) : 'None recorded.'}</pre>
+                <pre className="code">{action.response ? JSON.stringify(action.response, null, 2) : 'None recorded.'}</pre>
               </>
             )}
           </div>
@@ -239,28 +262,32 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
 
       {tab === 'ledger' && (
         <div>
-          <p>
-            <button type="button" onClick={async () => setVerify(await api.verify(runId))}>Verify event chain</button>{' '}
-            {verify && (verify.intact ? 'Event chain intact.' : <strong style={{ color: 'var(--danger-text)' }}>Event chain broken at event {verify.brokenAtSequence}.</strong>)}
-            {' '}{wallets && (wallets.reconciled ? 'Wallets reconcile with ledger events.' : <strong style={{ color: 'var(--danger-text)' }}>Wallets do not reconcile.</strong>)}
-          </p>
+          <div className="toolbar">
+            <button type="button" onClick={async () => setVerify(await api.verify(runId))}>Verify event chain</button>
+            {verify && (verify.intact ? <span className="badge tone-committed">Event chain intact</span>
+              : <strong role="alert">Event chain broken at event {verify.brokenAtSequence}.</strong>)}
+            {wallets && (wallets.reconciled ? <span className="badge tone-ledger">Wallets reconcile with ledger events</span>
+              : <strong role="alert">Wallets do not reconcile.</strong>)}
+          </div>
           {!journals ? <p>Loading ledger…</p> : (
-            <table style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%' }}>
-              <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}><th>Event</th><th>Journal</th><th>Kind</th><th>Postings</th><th>Status</th></tr></thead>
-              <tbody>
-                {journals.map((j) => (
-                  <tr key={j.journalId} style={{ borderBottom: '1px solid var(--border)', verticalAlign: 'top', background: action?.journalId === j.journalId ? 'var(--ev-ledger-bg)' : undefined }}>
-                    <td>{j.commitSequence ?? 'before event log'}</td>
-                    <td style={{ fontFamily: 'monospace', fontSize: 11 }}>{j.journalId}</td>
-                    <td>{j.kind}{j.reversesJournalId && <div style={{ fontSize: 11 }}>reverses {j.reversesJournalId}{j.reversalReason && ` (${j.reversalReason})`}</div>}</td>
-                    <td>{j.postings.map((p: any) => (
-                      <div key={p.accountId}>{p.label ?? p.accountKind}: {formatSen(p.amountSen)}</div>
-                    ))}</td>
-                    <td><EvidenceBadge value={j.evidence} /> {j.effective ? 'effective' : <strong>reversed by {j.reversedByJournalId}</strong>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Event</th><th>Journal</th><th>Kind</th><th>Postings</th><th>Status</th></tr></thead>
+                <tbody>
+                  {journals.map((j) => (
+                    <tr key={j.journalId} aria-selected={action?.journalId === j.journalId}>
+                      <td>{j.commitSequence ?? 'before event log'}</td>
+                      <td className="mono small">{j.journalId}</td>
+                      <td>{j.kind}{j.reversesJournalId && <div className="small">reverses {j.reversesJournalId}{j.reversalReason && ` (${j.reversalReason})`}</div>}</td>
+                      <td>{j.postings.map((p: any) => (
+                        <div key={p.accountId} className="nowrap">{p.label ?? p.accountKind}: <strong>{formatSen(p.amountSen)}</strong></div>
+                      ))}</td>
+                      <td><EvidenceBadge value={j.evidence} /> {j.effective ? 'effective' : <strong>reversed by {j.reversedByJournalId}</strong>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -269,7 +296,7 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
       {tab === 'replay' && <ReplayPanel key={events.length} events={events} wallets={wallets} />}
       {tab === 'scene' && (
         <ScenePanel events={events} running={!isTerminal(run.status)}
-          onOpenAction={(toolCallId) => { setSelected(toolCallId); setTab('actions'); }} onOpenLedger={() => void openLedger()} />
+          onOpenAction={(toolCallId) => { setSelected(toolCallId); setTab('actions'); }} onOpenLedger={() => void selectTab('ledger')} />
       )}
 
       {tab === 'metrics' && (metrics ? <MetricsPanel metrics={metrics} /> : <p>Loading metrics…</p>)}
@@ -279,17 +306,21 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
       ) : <p>Loading approvals…</p>)}
 
       {tab === 'events' && (
-        <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>
-          <thead><tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}><th>#</th><th>Type</th><th>Source</th><th>Operation</th><th>Outcome</th><th>Reason</th><th>Trace</th></tr></thead>
-          <tbody>
-            {events.map((e) => (
-              <tr key={e.sequence} style={{ borderBottom: '1px solid var(--border)' }}>
-                <td>{e.sequence}</td><td>{e.eventType}</td><td>{e.source}</td><td>{e.operation ?? ''}</td><td>{e.outcome ?? ''}</td><td>{e.reasonCode ?? ''}</td><td>{e.traceId ?? ''}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="small">
+            <thead><tr><th>#</th><th>Type</th><th>Source</th><th>Operation</th><th>Outcome</th><th>Reason</th><th>Trace</th></tr></thead>
+            <tbody>
+              {events.map((e) => (
+                <tr key={e.sequence}>
+                  <td>{e.sequence}</td><td className="mono">{e.eventType}</td><td>{e.source}</td><td>{e.operation ?? ''}</td>
+                  <td>{e.outcome ?? ''}</td><td>{e.reasonCode ?? ''}</td><td className="mono">{e.traceId ?? ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
+      </TabPanel>
     </section>
   );
 }

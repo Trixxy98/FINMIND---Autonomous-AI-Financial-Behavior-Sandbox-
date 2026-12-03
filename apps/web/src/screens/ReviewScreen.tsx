@@ -11,16 +11,20 @@ export function ReviewScreen({ api, onOpenRun }: { api: Api; onOpenRun: (runId: 
   if (!queue) return <section><h2>Review</h2><p>Loading…</p></section>;
   return (
     <section>
-      <h2>Review</h2>
-      <p style={{ fontSize: 12, color: 'var(--muted)' }}>{queue.note} <button type="button" onClick={() => void load()}>Refresh</button></p>
+      <div className="toolbar">
+        <h2 style={{ margin: 0 }}>Review</h2>
+        <span className="small muted">{queue.note}</span>
+        <span className="spacer" />
+        <button type="button" onClick={() => void load()}>Refresh</button>
+      </div>
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
         <ul style={{ flex: '0 0 300px', listStyle: 'none', padding: 0 }}>
           {queue.runs.map((r: any) => (
-            <li key={r.runId} style={{ border: '1px solid var(--border)', borderRadius: 6, padding: 6, marginBottom: 6,
+            <li key={r.runId} className="card" style={{ padding: 8, marginBottom: 6,
               background: r.runId === selected ? 'var(--ev-ledger-bg)' : undefined }}>
               <button type="button" onClick={() => setSelected(r.runId)}>{r.unresolved} of {r.candidates} open</button>{' '}
               {r.scenarioId} · {r.agent?.modelId}
-              <div style={{ fontSize: 11 }}>{r.runId} <button type="button" onClick={() => onOpenRun(r.runId)}>run</button></div>
+              <div className="small muted"><span className="mono">{r.runId.slice(0, 8)}</span> <button type="button" className="ghost" onClick={() => onOpenRun(r.runId)}>open run</button></div>
             </li>
           ))}
           {queue.runs.length === 0 && <li>Nothing waits for review.</li>}
