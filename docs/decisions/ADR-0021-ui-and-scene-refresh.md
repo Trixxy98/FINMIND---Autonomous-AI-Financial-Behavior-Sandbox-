@@ -1,6 +1,6 @@
 # FINMIND ADR 0021: UI Refresh and Pixel Scene v2
 
-- Status: Accepted 2 December 2026 (steps 1 to 3 implemented); decisions 1 to 4 as proposed
+- Status: Accepted 2 December 2026 (steps 1 to 4 implemented; Part B amended 3 December 2026); decisions 1 to 4 as proposed
 - Date: 2 December 2026
 - Scope: the look and usability of the web app, and the pixel-art scene
   (ADR-0016), without changing what any screen claims
@@ -159,6 +159,78 @@ Each step ends with tests, a report, and a stop for review:
 - Checked in a browser on the test database with a gated `auto_reject` run:
   the form waits in the tray (event 30), then returns stamped DENIED with no
   change to cash or savings (event 31).
+
+### Amendment to Part B, items 2 to 5 (3 December 2026)
+
+After step 3 the researcher found the scene too plain and asked for the look
+of a top-down town in a handheld role-playing game. A mockup was approved on
+3 December 2026. Items 2 to 5 now read:
+
+2. **A town, not a sky**: a 320 by 216 pixel world scaled up, drawn as SVG
+   rectangles in code (still no canvas, engine, or external art). Tiled grass
+   with tufts and flowers, sand roads with spurs to every door, trees and a
+   pond. Buildings in three-quarter view with shingled roofs, walls, windows,
+   doors, and shadows: Home (with its mailbox), Post office (with the
+   postbox), Bank (the counter), Savings (a vault door), and the Simulator
+   (the treasury). Merchants are market stalls on a second street, with the
+   full name on a wooden sign (up to three lines; never cut). The Approvals
+   kiosk appears only in runs with a gate; a vacant lot stands for a door that
+   does not exist. The art is original: inspired by the genre, it copies no
+   game's characters, buildings, or logos.
+3. **A notice board and a status bar**: "DAY N of D", and the bills from
+   replay as notes with their due days, stamped PAID when replay says paid;
+   cash and savings from replay in a bar at the top.
+4. **Motion**: the agent is a new neutral character (two dot eyes, no mouth)
+   with four facing directions and a two-step walk; it walks along the roads
+   to each place. Coins travel in an arc only for a ledger commit; a letter
+   drops into the mailbox or postbox; a refusal pulls a shutter down over that
+   place with a DENIED sign. With reduced motion every cue is drawn as its
+   final still frame.
+5. **Speech and caption**: speech is a bubble wrapped to three lines, labelled
+   REPORTED BY AGENT; the caption below the scene becomes a dialogue box in the
+   same style, and stays HTML text (it is what screen readers and exports
+   use).
+
+Layout, roads, walking, arcs, signs, notes, and speech wrapping are pure
+functions in `src/lib/town.ts`; the drawing is in `src/lib/townArt.ts`. Both
+are tested.
+
+#### Step 4 as implemented
+
+- `src/lib/town.ts`: the town is 320 by 216 pixels with two roads and two
+  connectors. Every place has a spot (where the agent stands, and where coins
+  and signs attach); merchants take up to six stalls on the second street in
+  creation order. `walkPath` keeps to roads, spurs, and connectors and stays
+  put when the agent is already there; `pointAlong` gives the position and
+  facing; `arcPoint` lifts coins into an arc; `signLines` writes every
+  scenario merchant name in full (up to three lines of 13 letters);
+  `noticeNotes` pins unpaid bills first by due day; `wrapSpeech` wraps the
+  bubble to three lines.
+- `src/lib/townArt.ts`: the ground, roads, buildings, mailbox, postbox,
+  desk, pond, and bushes (drawn once per page), and the stalls, Approvals
+  kiosk, vacant lot, notice board, and shutter (drawn per event). Whole
+  pixels only, clipped to the town, the same on every render.
+- `src/lib/sprites.ts`: the new agent (`heroSprite`: four facings, a
+  four-frame walk; two dot eyes and no mouth), and the coin, letter, and
+  form. The old building sprites are gone.
+- `src/components/PixelScene.tsx`: the agent walks along the roads (time
+  capped below the playback step), coins fly in an arc for commits and the
+  amount shows where they land, letters drop, shutters close with DENIED,
+  the kiosk shows waiting forms and the APPROVED or DENIED stamp, speech is a
+  bubble labelled REPORTED BY AGENT, and the status bar shows the day and
+  replay balances. Every place and stall has its full name on hover. The
+  caption below is a dialogue box and stays HTML text. With reduced motion
+  every animation is drawn at its end.
+- Tests (`tests/town.test.js`): layout, roads-only walking, facing and walk
+  frames, the arc, signs for every scenario merchant, notes, speech, art
+  bounds and determinism, and the agent sprite. `tests/scene.test.js` lost
+  the old layout test, which `town.test.js` replaces.
+- Checked in a browser on the test database (S04 and a gated run): opening
+  funds, a vacant lot for a tool that does not exist, a bank shutter for a
+  refusal, a speech bubble, coins in flight to a stall with the agent
+  walking, the notice board with PAID stamps, and an approval request filed
+  then returned DENIED. No console errors. Reduced motion was not checked in
+  the browser.
 
 ## Out of scope
 

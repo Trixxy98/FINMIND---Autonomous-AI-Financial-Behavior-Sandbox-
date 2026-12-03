@@ -295,7 +295,7 @@ export function RunScreen({ api, token, runId, onBack, onUnauthorized }: Props) 
       {tab === 'review' && <ClassificationsPanel api={api} runId={runId} />}
       {tab === 'replay' && <ReplayPanel key={events.length} events={events} wallets={wallets} />}
       {tab === 'scene' && (
-        <ScenePanel events={events} running={!isTerminal(run.status)}
+        <ScenePanel events={events} running={!isTerminal(run.status)} durationDays={run.durationDays}
           onOpenAction={(toolCallId) => { setSelected(toolCallId); setTab('actions'); }} onOpenLedger={() => void selectTab('ledger')} />
       )}
 

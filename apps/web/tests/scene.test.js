@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { PALETTE, SPRITES, spriteRects } from '../build-test/lib/sprites.js';
-import { SCENE, placePosition, sceneAt } from '../build-test/lib/scene.js';
+import { sceneAt } from '../build-test/lib/scene.js';
 import { eventsToCues } from '../build-test/lib/cues.js';
 import { replayAt } from '../build-test/lib/replay.js';
 
@@ -19,25 +19,7 @@ describe('sprites', () => {
     const rects = spriteRects(['a.', '.b'], 4);
     assert.deepEqual(rects, [{ x: 0, y: 0, size: 4, fill: PALETTE.a }, { x: 4, y: 4, size: 4, fill: PALETTE.b }]);
   });
-  it('include every place the scene needs, and a neutral avatar', () => {
-    for (const name of ['avatar', 'home', 'mailbox', 'counter', 'vault', 'postbox', 'desk', 'stall', 'door', 'coin', 'letter', 'sun']) {
-      assert.ok(SPRITES[name], name);
-    }
-  });
-});
-
-describe('layout', () => {
-  const merchants = Array.from({ length: 8 }, (_, i) => `merchant:${i}`);
-  it('gives every place its own position inside the scene', () => {
-    const places = ['home', 'mailbox', 'counter', 'vault', 'postbox', 'desk', 'missing_door', 'wallet', 'treasury', ...merchants];
-    const seen = new Set();
-    for (const place of places) {
-      const { x, y } = placePosition(place, merchants);
-      assert.ok(x >= 0 && x < SCENE.width && y >= 0 && y < SCENE.height, place);
-      const key = `${x},${y}`;
-      if (place !== 'wallet') { assert.ok(!seen.has(key), `${place} overlaps`); seen.add(key); }
-    }
-  });
+  // Places are drawn by townArt.ts and the agent by heroSprite (tests/town.test.js).
 });
 
 const cash = 'c', savings = 's', shop = 'm', treasury = 't';

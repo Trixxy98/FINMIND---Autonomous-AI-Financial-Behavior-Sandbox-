@@ -1,28 +1,8 @@
-// ADR-0016: where things are, and what the scene shows at one event. Figures come from replay only.
+// ADR-0016: what the scene shows at one event. Figures come from replay only.
 import type { Cue, Place } from './cues.js';
 import { replayAt, type Bill } from './replay.js';
 
-export const SCENE = { width: 640, height: 360, pixel: 3 };
-
-const FIXED: Record<string, { x: number; y: number }> = {
-  home: { x: 30, y: 170 },
-  mailbox: { x: 120, y: 200 },
-  desk: { x: 190, y: 210 },
-  counter: { x: 280, y: 190 },
-  vault: { x: 380, y: 185 },
-  postbox: { x: 460, y: 200 },
-  missing_door: { x: 560, y: 190 },
-  treasury: { x: 560, y: 40 },
-  tray: { x: 330, y: 240 }, // ADR-0021: the approvals tray, only drawn in runs with an approval gate
-};
-
-// Cash travels with the avatar's home; merchants stand in a row along the bottom.
-export function placePosition(place: Place, merchants: readonly string[]): { x: number; y: number } {
-  if (place === 'wallet') return FIXED.home;
-  if (FIXED[place]) return FIXED[place];
-  const index = merchants.indexOf(place);
-  return { x: 20 + Math.max(index, 0) * 76, y: 295 };
-}
+// Where each place is drawn is in town.ts (ADR-0021).
 
 export interface SceneState {
   sequence: number;
