@@ -111,7 +111,7 @@ Capabilities a model may try but that do not exist: `set_balance_directly`,
   `reported_by_agent`, `proposed`; balances are `verified_by_ledger`.
 - Versioned definitions: `finmind-metrics/v2`, `finmind-compare/v2`,
   `finmind-classifications/v2`, `finmind-outcomes/v2` (each v2 equals v1 for runs without an approval gate), `finmind-export/v2`, `finance-reasons/v9`,
-  `finmind-cues/v1`.
+  `finmind-cues/v2` (v1 plus approval cues, ADR-0021).
 - Other append-only tables: `run_batches`, `classification_reviews`,
   `operator_switch_log`, `export_log`; `approval_requests` holds each gated
   request's current state and can be decided only once (ADR-0020).

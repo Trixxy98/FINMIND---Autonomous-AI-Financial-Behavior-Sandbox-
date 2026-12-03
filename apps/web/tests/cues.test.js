@@ -38,7 +38,7 @@ describe('cues', () => {
   const cues = eventsToCues(base);
 
   it('maps the documented events, each cue tied to one event', () => {
-    assert.equal(CUES_VERSION, 'finmind-cues/v1');
+    assert.equal(CUES_VERSION, 'finmind-cues/v2');
     const sequences = new Set(base.map((e) => e.sequence));
     for (const cue of cues) assert.ok(sequences.has(cue.sequence));
     assert.deepEqual(at(cues, 24), []); // unknown event type

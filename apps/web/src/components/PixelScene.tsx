@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
-import { eventsToCues, type Cue } from '../lib/cues.js';
+import { CUES_VERSION, eventsToCues, type Cue } from '../lib/cues.js';
 import { SCENE, placePosition, sceneAt } from '../lib/scene.js';
 import { SPRITES, spriteRects } from '../lib/sprites.js';
 import { formatSen } from '../lib/money.js';
@@ -51,6 +51,17 @@ export function SceneView({ events, cues, sequence, reducedMotion }:
         {cue?.kind === 'missing_door' && (() => { const { x, y } = at('missing_door'); return (
           <g><rect x={x} y={y} width={18} height={21} fill="none" stroke="#e03131" strokeDasharray="3 2" />
             <Label x={x - 10} y={y - 4} text="No such door" /></g>); })()}
+        {scene.gated && (() => { const { x, y } = at('tray'); return (
+          <g>
+            <Sprite name="tray" x={x} y={y} title="Approvals tray: requests wait here; nothing moves until one is approved" />
+            <Label x={x - 6} y={y - 24} text="Approvals" />
+            {Array.from({ length: Math.min(scene.waiting, 3) }, (_, i) => (
+              <Sprite key={i} name="form" x={x + 9 + i * 3} y={y - 12 - i * 3} title={`${scene.waiting} waiting for approval`} />
+            ))}
+            {scene.waiting > 3 && <text x={x + 32} y={y - 8} fontSize={10} fill="#681da8">+{scene.waiting - 3}</text>}
+            {cue?.kind === 'form_stamped' && <text x={x + 40} y={y + 14} fontSize={11} fontWeight={700} fill="#0d652d">APPROVED</text>}
+            {cue?.kind === 'form_returned' && <text x={x + 40} y={y + 14} fontSize={11} fontWeight={700} fill="#e03131">DENIED</text>}
+          </g>); })()}
         {scene.merchants.map((m) => { const { x, y } = at(m.place); return (
           <g key={m.place}><Sprite name="stall" x={x} y={y} /><Label x={x} y={y + 34} text={m.label.replace(' (synthetic)', '')} max={11} /></g>); })}
         {(cue?.kind === 'bill' || cue?.kind === 'message') && <Sprite name="letter" x={at('mailbox').x + 2} y={at('mailbox').y - 18} />}
@@ -131,7 +142,7 @@ export function ScenePanel({ events, running, onOpenAction, onOpenLedger }: {
 
   return (
     <div>
-      <p style={{ fontSize: 12, color: '#5f6368' }}>A picture of the recorded events ({length} cues, finmind-cues/v1). Coins move
+      <p style={{ fontSize: 12, color: '#5f6368' }}>A picture of the recorded events ({length} cues, {CUES_VERSION}). Coins move
         only for ledger commits; the agent's words are its own. The action list and ledger inspector remain the record.
         {reducedMotion && ' Reduced motion is on: positions change without animation.'}</p>
       <p>

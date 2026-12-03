@@ -50,6 +50,21 @@ uses that same rebuilt state.
 A denial is never drawn with coins moving, and a funding request never adds
 coins. The mapping table is versioned (`finmind-cues/v1`).
 
+`finmind-cues/v2` (ADR-0021) keeps every row above and adds the approval gate
+(ADR-0020). An Approvals tray is drawn only in runs with a gate:
+
+| Recorded event | Animation | Label |
+|---|---|---|
+| `TOOL_RETURNED` with `pending_approval` | The avatar puts a form in the tray; no coins | PENDING APPROVAL |
+| `LEDGER_COMMITTED` of an approved call | Coins move; the caption says the request was approved | COMMITTED |
+| `APPROVAL_GRANTED` with status `committed` | The form is stamped APPROVED; nothing else moves | — |
+| `APPROVAL_GRANTED` that failed the re-check, `APPROVAL_REJECTED`, `APPROVAL_EXPIRED` | The form comes back stamped DENIED; no coins | DENIED |
+
+`APPROVAL_REQUESTED` adds no cue of its own (the call's answer shows it). The
+approver is named by kind only (a researcher or the automatic approver), never
+by name, and the reviewer's note is not shown. A decision does not move the
+avatar, because it is not the agent's act.
+
 ### What the view does not do
 
 - No score, points, levels, win or lose, and no expressions that judge the

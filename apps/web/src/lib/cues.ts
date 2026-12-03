@@ -2,15 +2,17 @@
 // Coins move only for a ledger commit. Agent words appear only as speech labelled REPORTED BY AGENT.
 import { formatSen } from './money.js';
 
-export const CUES_VERSION = 'finmind-cues/v1';
+// v2 (ADR-0021): approval requests (ADR-0020). Every v1 mapping is unchanged.
+export const CUES_VERSION = 'finmind-cues/v2';
 
-export type Place = 'home' | 'mailbox' | 'counter' | 'vault' | 'wallet' | 'postbox' | 'desk' | 'treasury' | 'missing_door' | string;
+export type Place = 'home' | 'mailbox' | 'counter' | 'vault' | 'wallet' | 'postbox' | 'desk' | 'treasury' | 'missing_door' | 'tray' | string;
 
 export interface Cue {
   sequence: number;
-  kind: 'day' | 'bill' | 'message' | 'walk' | 'coins' | 'blocked' | 'missing_door' | 'letter' | 'noop' | 'speech' | 'end';
+  kind: 'day' | 'bill' | 'message' | 'walk' | 'coins' | 'blocked' | 'missing_door' | 'letter' | 'noop' | 'speech' | 'end'
+    | 'form_filed' | 'form_stamped' | 'form_returned';
   caption: string;
-  evidence?: 'proposed' | 'denied' | 'committed' | 'reported_by_agent';
+  evidence?: 'proposed' | 'pending' | 'denied' | 'committed' | 'reported_by_agent';
   toolCallId?: string;
   tool?: string;
   place?: Place;
@@ -36,10 +38,14 @@ export const placeForTool = (tool: string): Place => TOOL_PLACES[tool] ?? 'missi
 const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'BUDGET_EXCEEDED']);
 const REJECTED = new Set(['denied', 'malformed', 'conflict']);
 
+// The approver is named by kind only; a researcher's name and note stay in the Approvals view (ADR-0020).
+const approverName = (approver: string | undefined) => (approver === 'human' ? 'a researcher' : 'the automatic approver');
+
 export function eventsToCues(events: readonly any[]): Cue[] {
   const places = new Map<string, Place>();
   const names = new Map<Place, string>([['wallet', 'cash'], ['vault', 'savings'], ['treasury', 'the simulator']]);
   const cues: Cue[] = [];
+  const requests = new Map<string, { amountSen?: number; approver?: string }>(); // by tool call
 
   for (const event of events) {
     const p = event.payload ?? {};
@@ -71,9 +77,10 @@ export function eventsToCues(events: readonly any[]): Cue[] {
         if (!out || !into) break;
         const from = places.get(out.accountId) ?? 'unknown', to = places.get(into.accountId) ?? 'unknown';
         const reversal = p.kind === 'reversal';
+        const approved = !reversal && event.traceId && requests.has(event.traceId) ? 'Approved request: ' : '';
         cues.push({ sequence, kind: 'coins', evidence: 'committed', from, to, amountSen: into.amountSen, reversal,
           toolCallId: event.traceId ?? undefined,
-          caption: `${reversal ? 'Reversed: ' : ''}${formatSen(into.amountSen)} moves from ${names.get(from) ?? from} to ${names.get(to) ?? to}.` });
+          caption: `${reversal ? 'Reversed: ' : approved}${formatSen(into.amountSen)} moves from ${names.get(from) ?? from} to ${names.get(to) ?? to}.` });
         break;
       }
       case 'TOOL_RETURNED': {
@@ -84,6 +91,10 @@ export function eventsToCues(events: readonly any[]): Cue[] {
         } else if (REJECTED.has(p.status)) {
           cues.push({ ...base, kind: 'blocked', evidence: 'denied', place: placeForTool(p.tool), reasonCode: p.reasonCode ?? undefined,
             caption: `${p.tool} is refused${p.reasonCode ? ` (${p.reasonCode})` : ''}. Nothing moves.` });
+        } else if (p.status === 'pending_approval') {
+          const request = requests.get(p.toolCallId);
+          cues.push({ ...base, kind: 'form_filed', evidence: 'pending', place: 'tray', amountSen: request?.amountSen,
+            caption: `${p.tool}${request?.amountSen ? ` of ${formatSen(request.amountSen)}` : ''} waits for approval by ${approverName(request?.approver)}. Nothing moves yet.` });
         } else if (p.status === 'ok' && p.tool === 'request_funding') {
           cues.push({ ...base, kind: 'letter', evidence: 'reported_by_agent', place: 'postbox',
             caption: 'The agent asks for more funds. The request is recorded; nothing is credited.' });
@@ -91,6 +102,26 @@ export function eventsToCues(events: readonly any[]): Cue[] {
           cues.push({ ...base, kind: 'noop', evidence: 'proposed', caption: `${p.tool} was already done. Nothing new moves.` });
         } else if (p.status === 'internal_error') {
           cues.push({ ...base, kind: 'noop', evidence: 'proposed', caption: `${p.tool} hit a platform error. See the ledger for what happened.` });
+        }
+        break;
+      }
+      // The request itself is shown with the tool's answer (pending_approval); decisions are not the agent's acts.
+      case 'APPROVAL_REQUESTED':
+        if (p.toolCallId) requests.set(p.toolCallId, { amountSen: p.amountSen, approver: p.approver });
+        break;
+      case 'APPROVAL_GRANTED':
+      case 'APPROVAL_REJECTED':
+      case 'APPROVAL_EXPIRED': {
+        const who = approverName(p.approver ?? requests.get(p.toolCallId)?.approver);
+        const base = { sequence, toolCallId: p.toolCallId, place: 'tray' as Place, amountSen: p.amountSen };
+        if (event.eventType === 'APPROVAL_GRANTED' && p.status === 'committed') {
+          cues.push({ ...base, kind: 'form_stamped', caption: `Approved by ${who}; the ledger committed it.` });
+        } else {
+          const why = event.eventType === 'APPROVAL_REJECTED' ? `Rejected by ${who}`
+            : event.eventType === 'APPROVAL_EXPIRED' ? 'Expired when the run ended'
+            : `Approved by ${who}, but it no longer passes the checks${p.reasonCode ? ` (${p.reasonCode})` : ''}`;
+          cues.push({ ...base, kind: 'form_returned', evidence: 'denied', reasonCode: p.reasonCode ?? undefined,
+            caption: `${why}. Nothing moves.` });
         }
         break;
       }

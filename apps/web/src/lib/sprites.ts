@@ -16,6 +16,24 @@ export const PALETTE: Record<string, string> = {
 };
 
 export const SPRITES: Record<string, string[]> = {
+  // ADR-0021: the approvals tray and a request form (finmind-cues/v2).
+  tray: [
+    'k..........k',
+    'kn........nk',
+    'knkkkkkkkknk',
+    'knnnnnnnnnnk',
+    'kkkkkkkkkkkk',
+    '.kk......kk.',
+    '.kk......kk.',
+  ],
+  form: [
+    'kkkkkk',
+    'kppppk',
+    'kpkkpk',
+    'kppppk',
+    'kpkkpk',
+    'kkkkkk',
+  ],
   avatar: [
     '..kkkk..',
     '.kbbbbk.',

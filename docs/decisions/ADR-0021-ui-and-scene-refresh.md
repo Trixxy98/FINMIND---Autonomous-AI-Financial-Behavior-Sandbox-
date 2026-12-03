@@ -1,6 +1,6 @@
 # FINMIND ADR 0021: UI Refresh and Pixel Scene v2
 
-- Status: Accepted 2 December 2026 (steps 1 and 2 implemented); decisions 1 to 4 as proposed
+- Status: Accepted 2 December 2026 (steps 1 to 3 implemented); decisions 1 to 4 as proposed
 - Date: 2 December 2026
 - Scope: the look and usability of the web app, and the pixel-art scene
   (ADR-0016), without changing what any screen claims
@@ -137,6 +137,28 @@ Each step ends with tests, a report, and a stop for review:
   progress; keyboard movement between tabs.
 - Checked in a browser on the test database: tab keys (arrows, End, wrap),
   the sticky detail, field errors, Batches, and Compare, in both themes.
+
+#### Step 3 as implemented
+
+- `src/lib/cues.ts` is `finmind-cues/v2`: the cues `form_filed` (PENDING
+  APPROVAL), `form_stamped`, and `form_returned` (DENIED), as in the table
+  above, now also in ADR-0016. The commit of an approved call is the only
+  cue with coins, and its caption says the request was approved. The
+  stamped form carries no evidence label, so COMMITTED appears once, on the
+  commit.
+- `src/lib/scene.ts`: a `tray` place, `gated` (the run has an approval
+  request), and `waiting` (requests filed and not yet decided at that event).
+  The avatar walks to the tray to file a form and stays put for a decision.
+- `src/components/PixelScene.tsx`, `src/lib/sprites.ts`: a tray sprite with
+  up to three waiting forms ("+N" beyond), and the APPROVED or DENIED stamp
+  for the current cue. The caption names the version from `CUES_VERSION`.
+- Tests (`tests/cues-approval.test.js`): pending, rejected, expired, and
+  failed re-check move no coins; an approved request moves coins only at its
+  commit; every coins cue is a `LEDGER_COMMITTED`; the approver is named by
+  kind, never by the reviewer's name or note; the avatar and waiting count.
+- Checked in a browser on the test database with a gated `auto_reject` run:
+  the form waits in the tray (event 30), then returns stamped DENIED with no
+  change to cash or savings (event 31).
 
 ## Out of scope
 
