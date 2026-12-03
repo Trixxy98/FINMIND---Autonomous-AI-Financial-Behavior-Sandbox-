@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import _path  # noqa: F401
+from finmind_runtime.openai import USER_AGENT
 from finmind_runtime.agents import Observation, create_agent
 from finmind_runtime.budget import MARGIN_TOKENS
 from finmind_runtime.claude import PROMPT_FILE, ModelApiError, find_prompts_dir, load_system_prompt
@@ -68,6 +69,7 @@ class GeminiRequestTests(unittest.TestCase):
         self.assertEqual((sent["method"], sent["url"], API_URL),
                          ("POST", API_URL, "https://generativelanguage.googleapis.com/v1beta/interactions"))
         self.assertEqual(sent["headers"]["x-goog-api-key"], KEY)
+        self.assertEqual(sent["headers"]["User-Agent"], USER_AGENT)
         self.assertNotIn(KEY, sent["url"])  # never in the URL, unlike the ?key= examples
         self.assertNotIn(KEY, sent["raw"].decode())
         body = sent["body"]

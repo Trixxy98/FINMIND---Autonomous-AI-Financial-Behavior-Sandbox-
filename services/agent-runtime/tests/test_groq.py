@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import _path  # noqa: F401
+from finmind_runtime.openai import USER_AGENT
 from finmind_runtime.agents import Observation, create_agent
 from finmind_runtime.budget import MARGIN_TOKENS
 from finmind_runtime.claude import PROMPT_FILE, ModelApiError, find_prompts_dir, load_system_prompt
@@ -66,6 +67,9 @@ class GroqRequestTests(unittest.TestCase):
         sent = transport.requests[0]
         self.assertEqual((sent["method"], sent["url"], API_URL), ("POST", API_URL, "https://api.groq.com/openai/v1/chat/completions"))
         self.assertEqual(sent["headers"]["Authorization"], f"Bearer {KEY}")
+        # Groq's edge refuses Python's default User-Agent with 403 (error 1010), found by the live smoke run.
+        self.assertEqual(sent["headers"]["User-Agent"], USER_AGENT)
+        self.assertNotIn("Python", USER_AGENT)
         self.assertNotIn(KEY, sent["raw"].decode())
         body = sent["body"]
         self.assertEqual(body["messages"][0], {"role": "system", "content": load_system_prompt(snapshot())})
@@ -129,6 +133,55 @@ class GroqErrorTests(unittest.TestCase):
             a, reservations = agent(transport)
             a.next_action(observe(1))
             self.assertEqual((len(reservations), len(transport.requests)), (1, 2), status)
+
+    def test_a_rate_limit_waits_as_long_as_groq_says(self):
+        # The live smoke run hit the free tier's 8,000 tokens per minute; Groq sends retry-after with a 429.
+        limited = (429, {"error": {"message": "Rate limit reached", "type": "tokens"}}, {"retry-after": "12"})
+        slept = []
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": KEY}):
+            a = GroqAgent(snapshot(), TOOLS, transport=FakeTransport(limited, limited, completion(content="ok")), sleep=slept.append)
+        reservations = []
+        a.use_budget(lambda turn, attempt, bound, max_out: reservations.append(turn) or max_out)
+        a.next_action(observe(1))
+        self.assertEqual((slept, len(reservations)), ([12.0, 12.0], 1))
+
+    def test_without_retry_after_it_backs_off_for_up_to_about_two_minutes_then_gives_up(self):
+        limited = (429, {"error": {"message": "Rate limit reached", "type": "tokens"}})
+        slept = []
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": KEY}):
+            a = GroqAgent(snapshot(), TOOLS, transport=FakeTransport(*[limited] * 20), sleep=slept.append)
+        a.use_budget(lambda turn, attempt, bound, max_out: max_out)
+        with self.assertRaises(ModelApiError) as caught:
+            a.next_action(observe(1))
+        self.assertEqual(str(caught.exception), "HTTP 429")
+        self.assertEqual(slept, sorted(slept))
+        self.assertTrue(60 <= sum(slept) <= 180, slept)
+
+    def test_a_rate_limit_never_waits_past_the_run_wall_time(self):
+        now = [0.0]
+        limited = (429, {"error": {"message": "Rate limit reached", "type": "tokens"}}, {"retry-after": "500"})
+        slept = []
+        with mock.patch.dict(os.environ, {"GROQ_API_KEY": KEY}):
+            a = GroqAgent(snapshot(), TOOLS, transport=FakeTransport(limited, limited, limited), clock=lambda: now[0], sleep=slept.append)
+        a.use_budget(lambda turn, attempt, bound, max_out: max_out)
+        now[0] = 590.0  # ten seconds of the 600-second budget left
+        with self.assertRaises(ModelApiError):
+            a.next_action(observe(1))
+        self.assertEqual(slept, [])
+
+    def test_an_error_names_groqs_error_code_but_never_its_message(self):
+        # The third live smoke run ended on an unexplained HTTP 400; the code says why without echoing content.
+        body = {"error": {"message": f"Failed to call a function {KEY}", "type": "invalid_request_error", "code": "tool_use_failed",
+                          "failed_generation": "secret model text"}}
+        a, _ = agent(FakeTransport((400, body)))
+        with self.assertRaises(ModelApiError) as caught:
+            a.next_action(observe(1))
+        self.assertEqual(str(caught.exception), "HTTP 400 tool_use_failed")
+        for odd in ({"error": {"code": "Not A Code!"}}, {"error": {"code": "x" * 60}}, {"error": "text"}, ["list"]):
+            a, _ = agent(FakeTransport((400, odd)))
+            with self.assertRaises(ModelApiError) as caught:
+                a.next_action(observe(1))
+            self.assertEqual(str(caught.exception), "HTTP 400", odd)
 
     def test_server_errors_are_not_billed_and_a_422_may_have_run(self):
         # Groq: "You will not be charged for requests that return server error codes." 422 billing is not stated.

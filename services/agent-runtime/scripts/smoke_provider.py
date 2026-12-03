@@ -47,6 +47,28 @@ def http(method, path, payload=None):
         return json.loads(raw) if raw else None
 
 
+def verdict(run, events, intact):
+    """Whether the run shows the adapter working: the model answered, every proposal got a result, the chain is intact.
+
+    A run that ends on a model API error, or never makes a tool call, does not verify the adapter."""
+    problems = []
+    if not intact:
+        problems.append("event chain broken")
+    if run["status"] not in {"COMPLETED", "BUDGET_EXCEEDED"}:
+        problems.append(f"status {run['status']} ({run.get('statusReason')})")
+    if "model API error" in (run.get("statusReason") or ""):
+        problems.append("ended on a model API error")
+    if not any(e["eventType"] == "MODEL_INVOCATION_COMPLETED" for e in events):
+        problems.append("no completed model turn")
+    proposals = sum(e["eventType"] == "TOOL_CALL_PROPOSED" for e in events)
+    results = sum(e["eventType"] == "TOOL_RETURNED" for e in events)
+    if results == 0:
+        problems.append("no tool call reached the API")
+    if proposals != results:
+        problems.append(f"{proposals} proposals but {results} results")
+    return not problems, problems
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="One short paid smoke run against a provider's live API.")
     parser.add_argument("--provider", required=True)
@@ -96,8 +118,9 @@ def main(argv=None) -> int:
     print("tool outcomes:", sorted({(e['payload']['tool'], e['payload']['status']) for e in tool_results}))
     intact = http("GET", f"/internal/runs/{run_id}/events/verify")["intact"]
     print("event chain intact:", intact)
-    proposals = [e for e in events if e["eventType"] == "TOOL_CALL_PROPOSED"]
-    ok = intact and run["status"] in {"COMPLETED", "BUDGET_EXCEEDED", "FAILED"} and len(proposals) == len(tool_results)
+    ok, problems = verdict(run, events, intact)
+    for problem in problems:
+        print("problem:", problem)
     print("SMOKE", "PASSED" if ok else "FAILED", f"provider={provider} model={model} run={run_id}")
     return 0 if ok else 1
 

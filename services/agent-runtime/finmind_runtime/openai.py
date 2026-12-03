@@ -30,6 +30,9 @@ from .agents import Agent, Decision, Observation
 from .budget import conservative_input_tokens
 from .claude import CONTINUATION, ModelApiError, WallTimeReached, _unrepresentable, load_system_prompt
 
+# Sent by every HTTP adapter. Groq's edge refuses Python's default User-Agent with 403 (error 1010, ADR-0019 live check).
+# It names the software only: no user, host, or key.
+USER_AGENT = "finmind-worker/1"
 API_URL = "https://api.openai.com/v1/responses"  # fixed: a configuration change cannot send the key elsewhere
 ADAPTER_VERSION = "openai-responses/v1"
 REQUEST_TIMEOUT_SECONDS = 600.0
@@ -44,14 +47,15 @@ class MissingCredential(Exception):
     """OPENAI_API_KEY is not set in the worker's environment."""
 
 
-def https_transport(method: str, url: str, headers: Dict[str, str], body: bytes, timeout: float) -> Tuple[int, bytes]:
+def https_transport(method: str, url: str, headers: Dict[str, str], body: bytes, timeout: float) -> Tuple[int, bytes, Dict[str, str]]:
+    """Status, body, and response headers (names in lower case, e.g. retry-after)."""
     request = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, response.read()
+            return response.status, response.read(), {k.lower(): v for k, v in response.headers.items()}
     except urllib.error.HTTPError as error:
         with error:
-            return error.code, error.read()
+            return error.code, error.read(), {k.lower(): v for k, v in (error.headers or {}).items()}
 
 
 def to_openai_tools(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -182,11 +186,11 @@ class OpenAIAgent(Agent):
 
     def _create(self, max_output_tokens: int) -> Dict[str, Any]:
         body = json.dumps(self._request(max_output_tokens), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
+        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
         for delay in (*RETRY_DELAYS, None):
             timeout = min(REQUEST_TIMEOUT_SECONDS, self._remaining())
             try:
-                status, raw = self._transport("POST", API_URL, headers, body, timeout)
+                status, raw, *_ = self._transport("POST", API_URL, headers, body, timeout)
             except Exception as error:  # a timeout or a dropped connection: the request may have run
                 raise ModelApiError(type(error).__name__) from None
             if status == 200:

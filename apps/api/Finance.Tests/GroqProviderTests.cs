@@ -43,7 +43,7 @@ public sealed class GroqProviderTests
     {
         var groq = ProviderCatalog.Paid["groq"];
         Assert.Equal(["openai/gpt-oss-120b", "openai/gpt-oss-20b"], groq.Prices.Keys.Order().ToArray());
-        Assert.False(groq.VerifiedLive);
+        Assert.True(groq.VerifiedLive); // smoke run 5f03b141 on 3 December 2026 (ADR-0019, live verification)
         Assert.Throws<RunConfigException>(() => new InMemoryLedger().CreateManagedRun(Config(model: "llama-3.3-70b-versatile"), null));
     }
 

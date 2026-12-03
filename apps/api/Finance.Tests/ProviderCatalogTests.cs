@@ -38,7 +38,8 @@ public sealed class ProviderCatalogTests
         {
             Assert.Equal(id, provider.Id);
             Assert.StartsWith($"{id}-pricing/", provider.PricingVersion);
-            Assert.False(provider.VerifiedLive, $"{id} has not been run against its live API from this project");
+            // Only a provider whose smoke run passed is verified (ADR-0019): Groq on 3 December 2026.
+            Assert.Equal(id == "groq", provider.VerifiedLive);
             Assert.NotEmpty(provider.Prices);
             Assert.Equal(provider.Prices.Keys.Order(), RunCatalogs.Models[id].Order());
             Assert.All(provider.Prices.Values, p => Assert.True(p.Input > 0 && p.Output > 0));

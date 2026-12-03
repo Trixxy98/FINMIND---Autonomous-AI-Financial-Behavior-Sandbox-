@@ -34,8 +34,9 @@ own provider key. It is not a hosted service. The Claude adapter is tested
 against the pinned Anthropic SDK and a fake transport; it has not yet been
 verified against the live API. `services/agent-runtime/scripts/smoke_provider.py` (US$0.50 budget)
 is the first check for anyone with a key. OpenAI (GPT), Groq, and Google (Gemini) are available on the same
-terms: built from each provider's documentation and tested with a fake transport, not yet verified
-live (ADR-0019). The New run form shows, beside each model, whether its provider has been verified live and any
+terms: built from each provider's documentation and tested with a fake transport. Groq was verified
+live on 3 December 2026 (one passing smoke run of `openai/gpt-oss-120b` on the free tier); OpenAI and
+Gemini are not yet verified live (ADR-0019). The New run form shows, beside each model, whether its provider has been verified live and any
 provider notice.
 
 ## Prerequisites
@@ -176,6 +177,10 @@ models with published prices: `openai/gpt-oss-120b` and `openai/gpt-oss-20b`
 `store`, and its data-retention terms were not stated on the pages read, so
 check Groq's data policy before sending anything you care about. Smoke run:
 `python3 scripts/smoke_provider.py --provider groq` (from `services/agent-runtime`).
+Verified live with `openai/gpt-oss-120b` on the free tier (ADR-0019). The free
+tier allows about 8,000 tokens per minute and every turn sends the whole
+history, so runs wait on rate limits (FINMIND waits as Groq's `retry-after`
+says, within the run's wall time); give runs a generous wall-time budget.
 
 ## Running with Google (Gemini)
 

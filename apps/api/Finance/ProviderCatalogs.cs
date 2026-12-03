@@ -69,9 +69,10 @@ public static class ProviderCatalog
             VerifiedLive: false, new HashSet<string> { "low", "medium", "high" }, OpenAIPricing.LongPrompts,
             Adapter: "openai-responses/v1", TokenBound: "utf8-bytes+1024/v1"),
         // ADR-0019 step 3. OpenAI-compatible Chat Completions; production models with published prices only.
-        // gpt-oss accepts low, medium, and high. Not verified against the live API.
+        // gpt-oss accepts low, medium, and high. Verified against the live API on 3 December 2026 with
+        // openai/gpt-oss-120b (smoke run 5f03b141, free tier); gpt-oss-20b was not run.
         ["groq"] = new("groq", "Groq", GroqPricing.Version, GroqPricing.Prices,
-            VerifiedLive: false, new HashSet<string> { "low", "medium", "high" }, new Dictionary<string, (long, ModelPrice)>(),
+            VerifiedLive: true, new HashSet<string> { "low", "medium", "high" }, new Dictionary<string, (long, ModelPrice)>(),
             Adapter: "groq-chat/v1", TokenBound: "utf8-bytes+1024/v1",
             Notice: "Groq's Chat Completions does not support store, and the Groq pages read for FINMIND did not state how long " +
                     "requests are kept. Check Groq's data policy."),

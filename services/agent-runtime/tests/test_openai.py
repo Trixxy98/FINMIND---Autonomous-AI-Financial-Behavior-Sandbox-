@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import _path  # noqa: F401
+from finmind_runtime.openai import USER_AGENT
 from finmind_runtime.agents import Observation, create_agent
 from finmind_runtime.budget import MARGIN_TOKENS, request_bytes
 from finmind_runtime.claude import PROMPT_FILE, ModelApiError, WallTimeReached, find_prompts_dir, load_system_prompt
@@ -60,8 +61,9 @@ class FakeTransport:
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        status, payload = reply if isinstance(reply, tuple) else (200, reply)
-        return status, json.dumps(payload).encode()
+        status, payload, *headers = reply if isinstance(reply, tuple) else (200, reply)
+        # A reply may carry response headers (lower-case names), as https_transport returns them.
+        return (status, json.dumps(payload).encode(), headers[0]) if headers else (status, json.dumps(payload).encode())
 
 
 def agent(transport, effort="medium", clock=None, reserve=None):
@@ -86,6 +88,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual((sent["method"], sent["url"]), ("POST", API_URL))
         self.assertEqual(API_URL, "https://api.openai.com/v1/responses")
         self.assertEqual(sent["headers"]["Authorization"], f"Bearer {KEY}")
+        self.assertEqual(sent["headers"]["User-Agent"], USER_AGENT)
         self.assertNotIn(KEY, sent["raw"].decode())
         self.assertNotIn(KEY, sent["url"])
         body = sent["body"]

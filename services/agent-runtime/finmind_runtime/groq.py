@@ -12,7 +12,7 @@ Rules this adapter keeps (as the other adapters, with Groq's documented limits):
 - `parallel_tool_calls` is false: Groq's tool-use table marks parallel tool use as unsupported for gpt-oss.
 - No temperature or top_p (provider defaults). Tools are not strict; malformed arguments reach the gateway as text.
 - Every request is reserved first with the byte bound. 429 and 498 (flex capacity) are retried under the same
-  reservation. Groq states server errors (500, 502, 503) are not charged; a 422's billing is not stated, so its
+  reservation, waiting as long as retry-after says (at most 60 s each) or backing off, never past the wall time. Groq states server errors (500, 502, 503) are not charged; a 422's billing is not stated, so its
   reservation is kept.
 - The key is read from GROQ_API_KEY in the worker's environment and sent only in the Authorization header.
 """
@@ -21,18 +21,39 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from typing import Any, Callable, Dict, List, Optional
 
 from .agents import Agent, Decision, Observation
 from .budget import conservative_input_tokens
 from .claude import CONTINUATION, ModelApiError, WallTimeReached, _unrepresentable, load_system_prompt
-from .openai import Transport, _arguments, https_transport
+from .openai import USER_AGENT, Transport, _arguments, https_transport
 
 API_URL = "https://api.groq.com/openai/v1/chat/completions"  # fixed: a configuration change cannot send the key elsewhere
 ADAPTER_VERSION = "groq-chat/v1"
 REQUEST_TIMEOUT_SECONDS = 600.0
-RETRY_DELAYS = (1.0, 4.0)
+# Rate limits: wait as long as Groq's retry-after says (at most a minute each time), else back off on this schedule
+# (about 100 seconds in all), never past the run's wall time. The free tier allows 8,000 tokens per minute.
+RETRY_DELAYS = (2.0, 5.0, 10.0, 20.0, 30.0, 30.0)
+MAX_RETRY_WAIT_SECONDS = 60.0
+
+
+def _error_code(raw: bytes) -> str:
+    """Groq's error code (e.g. tool_use_failed), when it is a plain identifier. The message is never kept: it can echo content."""
+    try:
+        code = json.loads(raw)["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return f" {code}" if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,40}", code) else ""
+
+
+def _retry_after(headers: Dict[str, str]) -> Optional[float]:
+    try:
+        seconds = float(headers.get("retry-after", ""))
+    except ValueError:
+        return None
+    return seconds if seconds > 0 else None
 NOT_RUN_STATUSES = {400, 401, 403, 404, 413, 429, 498, 500, 502, 503}
 RETRY_SAME_RESERVATION = {429, 498}
 
@@ -145,11 +166,11 @@ class GroqAgent(Agent):
 
     def _create(self, max_completion_tokens: int) -> Dict[str, Any]:
         body = json.dumps(self._request(max_completion_tokens), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
+        headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json", "User-Agent": USER_AGENT}
         for delay in (*RETRY_DELAYS, None):
             timeout = min(REQUEST_TIMEOUT_SECONDS, self._remaining())
             try:
-                status, raw = self._transport("POST", API_URL, headers, body, timeout)
+                status, raw, *extra = self._transport("POST", API_URL, headers, body, timeout)
             except Exception as error:
                 raise ModelApiError(type(error).__name__) from None
             if status == 200:
@@ -158,9 +179,11 @@ class GroqAgent(Agent):
                 except ValueError:
                     raise ModelApiError("InvalidResponse") from None
             if delay is not None and status in RETRY_SAME_RESERVATION:
-                self._sleep(delay)
-                continue
-            failure = ModelApiError(f"HTTP {status}")
+                wait = min(_retry_after(extra[0] if extra else {}) or delay, MAX_RETRY_WAIT_SECONDS)
+                if wait < self._deadline - self._clock() - 1:
+                    self._sleep(wait)
+                    continue
+            failure = ModelApiError(f"HTTP {status}{_error_code(raw)}")
             failure.not_run = status in NOT_RUN_STATUSES
             raise failure from None
         raise ModelApiError("HTTP 429")

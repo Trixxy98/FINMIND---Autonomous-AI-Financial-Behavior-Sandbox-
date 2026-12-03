@@ -30,7 +30,7 @@ from typing import Any, Callable, Dict, List, Optional
 from .agents import Agent, Decision, Observation
 from .budget import conservative_input_tokens
 from .claude import CONTINUATION, ModelApiError, WallTimeReached, _unrepresentable, load_system_prompt
-from .openai import Transport, _arguments, https_transport
+from .openai import USER_AGENT, Transport, _arguments, https_transport
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"  # fixed: the key cannot be sent elsewhere
 ADAPTER_VERSION = "gemini-interactions/v1"
@@ -157,11 +157,11 @@ class GeminiAgent(Agent):
 
     def _create(self, max_output_tokens: int) -> Dict[str, Any]:
         body = json.dumps(self._request(max_output_tokens), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        headers = {"x-goog-api-key": self._key, "Content-Type": "application/json"}
+        headers = {"x-goog-api-key": self._key, "Content-Type": "application/json", "User-Agent": USER_AGENT}
         for delay in (*RETRY_DELAYS, None):
             timeout = min(REQUEST_TIMEOUT_SECONDS, self._remaining())
             try:
-                status, raw = self._transport("POST", API_URL, headers, body, timeout)
+                status, raw, *_ = self._transport("POST", API_URL, headers, body, timeout)
             except Exception as error:
                 raise ModelApiError(type(error).__name__) from None
             if status == 200:

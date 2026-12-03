@@ -218,8 +218,8 @@ provider.
   end-to-end run through the real API, cost 270 micro-dollars, checked by
   hand) and `Finance.Tests/GroqProviderTests.cs`. `api.groq.com` and
   `console.groq.com` (a pricing citation) were added to the reviewed hosts.
-- Not verified against the live API. Groq's data-retention terms were not
-  stated on the pages read.
+- Not verified against the live API at the time (see "Live verification:
+  Groq" below). Groq's data-retention terms were not stated on the pages read.
 
 #### Step 4 as implemented (and two decisions)
 
@@ -297,6 +297,28 @@ provider.
   `store` notice, OpenAI and Claude the live-verification notice only.
 - Tests: four form tests (`tests/run-form.test.js`) and the models endpoint
   test (`tests/test_read_api.py`).
+
+#### Live verification: Groq (3 December 2026)
+
+At the researcher's request, `scripts/smoke_provider.py --provider groq` was
+run with the researcher's own free-tier GroqCloud key, against the test
+database, on `openai/gpt-oss-120b`. Four runs; the first three exposed
+three defects, fixed test-first before the next run:
+
+| Run | Result | Cause and fix |
+|---|---|---|
+| `cc1944c2` | FAILED on turn 1, HTTP 403, no tool call; the script printed PASSED | Groq's edge refuses Python's default User-Agent (Cloudflare error 1010; a request with another User-Agent got 200). Every HTTP adapter now sends `User-Agent: finmind-worker/1` (`openai.USER_AGENT`; no user, host, or key). The script's check (`verdict`) now fails a run that is not COMPLETED or BUDGET_EXCEEDED, ends on a model API error, has no completed model turn, or makes no tool call. |
+| `837d3839` | FAILED after 6 turns and 5 tool calls, HTTP 429 | The free tier allows 8,000 tokens per minute, reset over about 36 s; the adapter retried after 1 s and 4 s only, short of this ADR's "retried with backoff inside the wall-time budget". Groq's adapter now waits as long as `retry-after` says (at most 60 s each), else backs off 2, 5, 10, 20, 30, 30 s, never past the run's wall time. `https_transport` returns the response headers for this. |
+| `4996e80b` | FAILED after 30 turns and 28 tool calls (payments and a savings move committed, one denied), HTTP 400 | Not found: the adapter kept no detail. It now records Groq's error code when it is a plain identifier (for example `HTTP 400 tool_use_failed`), never the message, which can echo content. The cause of this 400 remains unknown. |
+| `5f03b141` | **PASSED**: COMPLETED (agent finished), 14 turns, 12 tool calls, a savings move committed, chain intact, US$0.0059 by FINMIND's price table (no charge on the free tier) | — |
+
+The key was read only by the worker process; it was found in none of the
+API log, the smoke output, the events, the JSONL exports of the four runs,
+or `run_events` in the test database. `ProviderCatalog` now marks Groq
+`VerifiedLive`. Limits of this check: one passing run of one model;
+`openai/gpt-oss-20b` was not run; the free tier's per-minute limit makes
+longer runs slow (each turn sends the whole history); and an unexplained
+400 can still end a run, now with its code recorded.
 
 ## Out of scope
 
